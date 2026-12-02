@@ -1,16 +1,23 @@
 package com.openweibo.app.ui.feed
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +42,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,9 +57,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -73,7 +85,6 @@ import com.openweibo.app.ui.components.EmptyState
 import com.openweibo.app.ui.components.Hairline
 import com.openweibo.app.ui.components.IconAction
 import com.openweibo.app.ui.components.MonoLabel
-import com.openweibo.app.ui.components.ScreenHeader
 import com.openweibo.app.ui.components.appPanel
 import com.openweibo.app.ui.theme.AppTheme
 import com.openweibo.app.ui.theme.monoStyle
@@ -84,7 +95,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class FeedGroupFilter(val label: String) {
+    All("全部微博"),
+    Original("原创微博"),
+    Photos("仅看图片"),
+    Videos("仅看视频")
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FeedScreen(
     viewModel: FeedViewModel,
@@ -100,6 +118,8 @@ fun FeedScreen(
     onLoginExpired: () -> Unit,
     onCompose: () -> Unit,
     onOpenSearch: () -> Unit,
+    onOpenDrawer: () -> Unit = {},
+    onOpenMyPosts: () -> Unit = {},
     bottomBarVisible: Boolean = true,
     onBottomBarVisibilityChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
@@ -107,6 +127,22 @@ fun FeedScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    var activeFilter by rememberSaveable { mutableStateOf(FeedGroupFilter.All) }
+    var showGroupDropdown by remember { mutableStateOf(false) }
+
+    val visiblePosts = remember(state.posts, activeFilter) {
+        when (activeFilter) {
+            FeedGroupFilter.All -> state.posts
+            FeedGroupFilter.Original -> state.posts.filter { it.retweet == null }
+            FeedGroupFilter.Photos -> state.posts.filter {
+                it.images.isNotEmpty() || it.retweet?.images?.isNotEmpty() == true
+            }
+            FeedGroupFilter.Videos -> state.posts.filter {
+                it.video != null || it.retweet?.video != null
+            }
+        }
+    }
+
     val showTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 2 }
     }
@@ -125,6 +161,10 @@ fun FeedScreen(
         }
     }
 
+    BackHandler(enabled = showGroupDropdown) {
+        showGroupDropdown = false
+    }
+
     LaunchedEffect(Unit) {
         viewModel.start()
     }
@@ -140,8 +180,6 @@ fun FeedScreen(
         state.loadMoreError?.let(onSnackbar)
     }
 
-    // Any completed top-of-timeline refresh (toolbar, pull-to-refresh, tab double-tap,
-    // or post-publish) bumps refreshCount; jump back to the newest post when it changes.
     LaunchedEffect(state.refreshCount) {
         if (state.refreshCount > 0) {
             listState.scrollToItem(0)
@@ -149,10 +187,10 @@ fun FeedScreen(
         }
     }
 
-    LaunchedEffect(listState, state.posts.size, state.endReached, state.loadingMore) {
+    LaunchedEffect(listState, visiblePosts.size, state.endReached, state.loadingMore) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
             .distinctUntilChanged()
-            .filter { index -> index >= state.posts.size - 3 && state.posts.isNotEmpty() }
+            .filter { index -> index >= visiblePosts.size - 3 && visiblePosts.isNotEmpty() }
             .collect {
                 if (!state.endReached && !state.loadingMore) {
                     viewModel.loadMore()
@@ -167,131 +205,273 @@ fun FeedScreen(
                 .widthIn(max = 840.dp)
                 .align(Alignment.TopCenter)
         ) {
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(AppTheme.colors.chrome)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                ScreenHeader(
-                    title = "全部微博",
-                    subtitle = null,
-                    actions = {
-                        AnimatedVisibility(visible = state.refreshing) {
-                            Box(
-                                modifier = Modifier.size(40.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    color = AppTheme.colors.accent,
-                                    strokeWidth = 1.8.dp
-                                )
-                            }
+                IconAction(
+                    icon = Icons.Outlined.Menu,
+                    contentDescription = "打开菜单",
+                    onClick = {
+                        showGroupDropdown = false
+                        onOpenDrawer()
+                    },
+                    tint = AppTheme.colors.text
+                )
+                Spacer(Modifier.width(4.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showGroupDropdown = !showGroupDropdown }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Text(
+                        text = activeFilter.label,
+                        color = AppTheme.colors.text,
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    val triColor = AppTheme.colors.textDim
+                    Canvas(
+                        modifier = Modifier
+                            .padding(bottom = 3.dp)
+                            .size(7.dp)
+                    ) {
+                        val path = Path().apply {
+                            moveTo(size.width, 0f)
+                            lineTo(size.width, size.height)
+                            lineTo(0f, size.height)
+                            close()
                         }
-                        IconAction(
-                            icon = Icons.Outlined.Search,
-                            contentDescription = "搜索微博",
-                            onClick = onOpenSearch,
-                            tint = AppTheme.colors.text
+                        drawPath(path = path, color = triColor)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                AnimatedVisibility(visible = state.refreshing) {
+                    Box(
+                        modifier = Modifier.size(40.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = AppTheme.colors.accent,
+                            strokeWidth = 1.8.dp
                         )
                     }
+                }
+                IconAction(
+                    icon = Icons.Outlined.Search,
+                    contentDescription = "搜索微博",
+                    onClick = {
+                        showGroupDropdown = false
+                        onOpenSearch()
+                    },
+                    tint = AppTheme.colors.text
                 )
             }
             Hairline()
 
-            when {
-                state.initialLoading && state.posts.isEmpty() -> {
-                    SkeletonFeed()
-                }
+            Box(modifier = Modifier.fillMaxSize()) {
+                when {
+                    state.initialLoading && state.posts.isEmpty() -> {
+                        SkeletonFeed()
+                    }
 
-                state.authExpired && state.posts.isEmpty() -> {
-                    EmptyState(
-                        icon = Icons.Outlined.Lock,
-                        title = "登录已过期",
-                        body = state.error ?: "微博会话已失效，重新登录后即可继续查看关注时间线。",
-                        actionLabel = "重新登录",
-                        onAction = onLoginExpired
-                    )
-                }
+                    state.authExpired && state.posts.isEmpty() -> {
+                        EmptyState(
+                            icon = Icons.Outlined.Lock,
+                            title = "登录已过期",
+                            body = state.error ?: "微博会话已失效，重新登录后即可继续查看关注时间线。",
+                            actionLabel = "重新登录",
+                            onAction = onLoginExpired
+                        )
+                    }
 
-                state.error != null && state.posts.isEmpty() -> {
-                    EmptyState(
-                        icon = Icons.Outlined.CloudOff,
-                        title = "暂时无法加载",
-                        body = state.error.orEmpty(),
-                        actionLabel = "重试",
-                        onAction = { viewModel.refresh() }
-                    )
-                }
+                    state.error != null && state.posts.isEmpty() -> {
+                        EmptyState(
+                            icon = Icons.Outlined.CloudOff,
+                            title = "暂时无法加载",
+                            body = state.error.orEmpty(),
+                            actionLabel = "重试",
+                            onAction = { viewModel.refresh() }
+                        )
+                    }
 
-                state.posts.isEmpty() -> {
-                    EmptyState(
-                        icon = Icons.Outlined.Forum,
-                        title = "时间线还没有内容",
-                        body = "关注一些账号后，这里会按发布时间展示最新微博。",
-                        actionLabel = "刷新",
-                        onAction = { viewModel.refresh() }
-                    )
-                }
+                    visiblePosts.isEmpty() -> {
+                        EmptyState(
+                            icon = Icons.Outlined.Forum,
+                            title = if (activeFilter == FeedGroupFilter.All) "时间线还没有内容" else "当前分组暂无内容",
+                            body = if (activeFilter == FeedGroupFilter.All) {
+                                "关注一些账号后，这里会按发布时间展示最新微博。"
+                            } else {
+                                "可以切换到「全部微博」或下拉加载更多。"
+                            },
+                            actionLabel = if (activeFilter == FeedGroupFilter.All) "刷新" else "查看全部微博",
+                            onAction = {
+                                if (activeFilter == FeedGroupFilter.All) {
+                                    viewModel.refresh()
+                                } else {
+                                    activeFilter = FeedGroupFilter.All
+                                }
+                            }
+                        )
+                    }
 
-                else -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .nestedScroll(nestedScrollConnection)
-                    ) {
-                        PullToRefreshBox(
-                            isRefreshing = state.refreshing,
-                            onRefresh = { viewModel.refresh() },
-                            modifier = Modifier.fillMaxSize()
+                    else -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .nestedScroll(nestedScrollConnection)
                         ) {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    start = 12.dp,
-                                    end = 12.dp,
-                                    top = 10.dp,
-                                    bottom = 96.dp
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            PullToRefreshBox(
+                                isRefreshing = state.refreshing,
+                                onRefresh = { viewModel.refresh() },
+                                modifier = Modifier.fillMaxSize()
                             ) {
-                                if (state.authExpired) {
-                                    item(key = "expired", contentType = "banner") {
-                                        SessionExpiredBanner(
-                                            message = state.error ?: "登录已过期，请重新登录",
-                                            onRelogin = onLoginExpired
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        start = 12.dp,
+                                        end = 12.dp,
+                                        top = 10.dp,
+                                        bottom = 96.dp
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (state.authExpired) {
+                                        item(key = "expired", contentType = "banner") {
+                                            SessionExpiredBanner(
+                                                message = state.error ?: "登录已过期，请重新登录",
+                                                onRelogin = onLoginExpired
+                                            )
+                                        }
+                                    }
+                                    items(
+                                        items = visiblePosts,
+                                        key = { it.id.ifBlank { it.bid } },
+                                        contentType = { "post" }
+                                    ) { post ->
+                                        PostCard(
+                                            post = post,
+                                            onOpenImages = onOpenImages,
+                                            onSaveImages = onSaveImages,
+                                            onSnackbar = onSnackbar,
+                                            onOpenComments = onOpenComments,
+                                            onOpenReposts = onOpenReposts,
+                                            onOpenVideo = onOpenVideo,
+                                            onOpenUser = onOpenUser,
+                                            onOpenOriginal = onOpenComments,
+                                            currentUid = currentUid,
+                                            onManagePost = onManagePost
+                                        )
+                                    }
+                                    item(key = "footer", contentType = "footer") {
+                                        FeedFooter(
+                                            state = state,
+                                            onRetry = { viewModel.loadMore() }
                                         )
                                     }
                                 }
-                                items(
-                                    items = state.posts,
-                                    key = { it.id.ifBlank { it.bid } },
-                                    contentType = { "post" }
-                                ) { post ->
-                                    PostCard(
-                                        post = post,
-                                        onOpenImages = onOpenImages,
-                                        onSaveImages = onSaveImages,
-                                        onSnackbar = onSnackbar,
-                                        onOpenComments = onOpenComments,
-                                        onOpenReposts = onOpenReposts,
-                                        onOpenVideo = onOpenVideo,
-                                        onOpenUser = onOpenUser,
-                                        onOpenOriginal = onOpenComments,
-                                        currentUid = currentUid,
-                                        onManagePost = onManagePost
-                                    )
-                                }
-                                item(key = "footer", contentType = "footer") {
-                                    FeedFooter(
-                                        state = state,
-                                        onRetry = { viewModel.loadMore() }
-                                    )
-                                }
                             }
                         }
+                    }
+                }
 
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showGroupDropdown,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.42f))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { showGroupDropdown = false }
+                    )
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showGroupDropdown,
+                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(AppTheme.colors.bg)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {}
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Text(
+                            text = "默认分组",
+                            color = AppTheme.colors.textDim,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            FeedGroupPill(
+                                label = FeedGroupFilter.All.label,
+                                selected = activeFilter == FeedGroupFilter.All,
+                                onClick = {
+                                    activeFilter = FeedGroupFilter.All
+                                    showGroupDropdown = false
+                                    scope.launch { listState.scrollToItem(0) }
+                                }
+                            )
+                            FeedGroupPill(
+                                label = "我的微博",
+                                selected = false,
+                                onClick = {
+                                    showGroupDropdown = false
+                                    onOpenMyPosts()
+                                }
+                            )
+                            FeedGroupPill(
+                                label = FeedGroupFilter.Original.label,
+                                selected = activeFilter == FeedGroupFilter.Original,
+                                onClick = {
+                                    activeFilter = FeedGroupFilter.Original
+                                    showGroupDropdown = false
+                                    scope.launch { listState.scrollToItem(0) }
+                                }
+                            )
+                            FeedGroupPill(
+                                label = FeedGroupFilter.Photos.label,
+                                selected = activeFilter == FeedGroupFilter.Photos,
+                                onClick = {
+                                    activeFilter = FeedGroupFilter.Photos
+                                    showGroupDropdown = false
+                                    scope.launch { listState.scrollToItem(0) }
+                                }
+                            )
+                            FeedGroupPill(
+                                label = FeedGroupFilter.Videos.label,
+                                selected = activeFilter == FeedGroupFilter.Videos,
+                                onClick = {
+                                    activeFilter = FeedGroupFilter.Videos
+                                    showGroupDropdown = false
+                                    scope.launch { listState.scrollToItem(0) }
+                                }
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
                     }
                 }
             }
@@ -549,3 +729,36 @@ private fun SkeletonFeed() {
         }
     }
 }
+
+@Composable
+private fun FeedGroupPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = AppTheme.colors
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(colors.surface)
+            .then(
+                if (selected) {
+                    Modifier.border(1.dp, colors.accent, shape)
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) colors.accent else colors.text,
+            fontSize = 13.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+}
+

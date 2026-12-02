@@ -43,6 +43,7 @@ class AppContainer(context: Context) {
     val updateChecker = UpdateChecker(appContext)
     val feedCacheStore = FeedCacheStore(appContext)
     val mutedUsersStore = MutedUsersStore(appContext)
+    val searchHistoryStore = com.openweibo.app.data.SearchHistoryStore(appContext)
     val chatApi = WeiboChatApi(
         contentResolver = appContext.contentResolver,
         json = Json { ignoreUnknownKeys = true; isLenient = true }

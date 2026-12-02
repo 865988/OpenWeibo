@@ -31,11 +31,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,7 +55,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -68,12 +72,12 @@ import com.openweibo.app.data.WeiboPost
 import com.openweibo.app.data.WeiboUser
 import com.openweibo.app.ui.components.EmptyState
 import com.openweibo.app.ui.components.Hairline
-import com.openweibo.app.ui.components.IconAction
 import com.openweibo.app.ui.components.MonoLabel
 import com.openweibo.app.ui.components.appPanel
 import com.openweibo.app.ui.feed.PostCard
 import com.openweibo.app.ui.theme.AppTheme
 import androidx.compose.ui.text.font.FontFamily
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -84,6 +88,7 @@ fun SearchScreen(
     query: String,
     viewModel: SearchViewModel,
     onClose: () -> Unit,
+    onOpenHotTab: () -> Unit = {},
     onOpenImages: (String, List<WeiboImage>, Int, String) -> Unit,
     onSaveImages: (String, List<WeiboImage>) -> Unit,
     onOpenComments: (WeiboPost) -> Unit,
@@ -97,14 +102,21 @@ fun SearchScreen(
 ) {
     val colors = AppTheme.colors
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusRequester = remember { FocusRequester() }
     val showTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 2 }
     }
 
     LaunchedEffect(Unit) {
         viewModel.start()
+        if (query.isBlank()) {
+            delay(80)
+            runCatching { focusRequester.requestFocus() }
+        }
     }
     LaunchedEffect(state.authExpired) {
         if (state.authExpired) onLoginExpired()
@@ -140,10 +152,18 @@ fun SearchScreen(
 
     var draftQuery by remember(query) { mutableStateOf(query) }
 
+    fun executeSearch(term: String) {
+        val trimmed = term.trim()
+        if (trimmed.isBlank()) return
+        draftQuery = trimmed
+        keyboardController?.hide()
+        viewModel.submitQuery(trimmed)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.bg)
+            .background(if (state.query.isBlank()) colors.surface else colors.bg)
     ) {
         Column(
             modifier = Modifier
@@ -152,27 +172,31 @@ fun SearchScreen(
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            SearchTopBar(
+            ShareSearchTopBar(
                 input = draftQuery,
-                onInputChange = { draftQuery = it },
+                focusRequester = focusRequester,
                 busy = state.initialLoading || state.refreshing,
-                onClose = onClose,
-                onSubmit = {
-                    val trimmed = draftQuery.trim()
-                    if (trimmed.isNotBlank()) {
-                        viewModel.submitQuery(trimmed)
+                onInputChange = { next ->
+                    draftQuery = next
+                    if (next.isBlank() && state.query.isNotBlank()) {
+                        viewModel.clearActiveQuery()
                     }
                 },
-                onRefresh = { viewModel.refresh() }
+                onClose = onClose,
+                onSubmit = { executeSearch(draftQuery) }
             )
-            Hairline()
 
             when {
                 state.query.isBlank() && state.posts.isEmpty() -> {
-                    EmptyState(
-                        icon = Icons.Outlined.Search,
-                        title = "搜索微博",
-                        body = "在上方输入关键词、话题或博主名，按回车开始搜索。"
+                    ShareSearchLanding(
+                        history = history,
+                        hotTopics = state.hotTopics,
+                        onSelectQuery = ::executeSearch,
+                        onRemoveHistory = { viewModel.removeHistory(it) },
+                        onOpenMoreHot = {
+                            keyboardController?.hide()
+                            onOpenHotTab()
+                        }
                     )
                 }
 
@@ -220,16 +244,16 @@ fun SearchScreen(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
-                                start = 14.dp,
-                                end = 14.dp,
+                                start = 12.dp,
+                                end = 12.dp,
                                 top = 10.dp,
                                 bottom = 26.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             item(key = "search-summary", contentType = "summary") {
                                 SearchSummary(
-                                    query = query,
+                                    query = state.query,
                                     postCount = state.posts.size
                                 )
                             }
@@ -293,49 +317,51 @@ fun SearchScreen(
 }
 
 @Composable
-private fun SearchTopBar(
+private fun ShareSearchTopBar(
     input: String,
-    onInputChange: (String) -> Unit,
+    focusRequester: FocusRequester,
     busy: Boolean,
+    onInputChange: (String) -> Unit,
     onClose: () -> Unit,
-    onSubmit: () -> Unit,
-    onRefresh: () -> Unit
+    onSubmit: () -> Unit
 ) {
     val colors = AppTheme.colors
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 6.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .background(colors.surface)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        IconAction(
-            icon = Icons.AutoMirrored.Outlined.ArrowBack,
-            contentDescription = "返回",
-            onClick = onClose,
-            tint = colors.textDim
-        )
-        Spacer(Modifier.width(4.dp))
         Row(
             modifier = Modifier
-                .weight(1f)
-                .clip(CircleShape)
+                .fillMaxWidth()
+                .height(44.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(colors.surfaceAlt)
-                .padding(horizontal = 14.dp, vertical = 9.dp),
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = null,
-                tint = colors.textFaint,
-                modifier = Modifier.size(17.dp)
-            )
-            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = "返回",
+                    tint = colors.textDim,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(4.dp))
             Box(modifier = Modifier.weight(1f)) {
                 if (input.isEmpty()) {
                     Text(
-                        text = "搜索微博或关键词…",
+                        text = "搜索用户和微博",
                         color = colors.textFaint,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         maxLines = 1
                     )
                 }
@@ -346,20 +372,29 @@ private fun SearchTopBar(
                     textStyle = TextStyle(
                         color = colors.text,
                         fontFamily = FontFamily.Default,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         lineHeight = 20.sp
                     ),
                     cursorBrush = SolidColor(colors.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
                 )
             }
-            if (input.isNotEmpty()) {
-                Spacer(Modifier.width(4.dp))
+            if (busy) {
+                Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = colors.accent,
+                        strokeWidth = 1.8.dp
+                    )
+                }
+            } else if (input.isNotEmpty()) {
                 Box(
                     modifier = Modifier
-                        .size(22.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .clickable { onInputChange("") },
                     contentAlignment = Alignment.Center
@@ -368,28 +403,152 @@ private fun SearchTopBar(
                         imageVector = Icons.Outlined.Close,
                         contentDescription = "清空",
                         tint = colors.textFaint,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
         }
-        Spacer(Modifier.width(4.dp))
-        if (busy) {
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    color = colors.accent,
-                    strokeWidth = 1.8.dp
-                )
+    }
+}
+
+@Composable
+private fun ShareSearchLanding(
+    history: List<String>,
+    hotTopics: List<String>,
+    onSelectQuery: (String) -> Unit,
+    onRemoveHistory: (String) -> Unit,
+    onOpenMoreHot: () -> Unit
+) {
+    val colors = AppTheme.colors
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.surface)
+    ) {
+        if (history.isNotEmpty()) {
+            items(
+                items = history,
+                key = { "history-$it" }
+            ) { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectQuery(item) }
+                        .padding(start = 18.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.History,
+                        contentDescription = null,
+                        tint = colors.textFaint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Text(
+                        text = item,
+                        color = colors.text,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable { onRemoveHistory(item) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "删除历史记录",
+                            tint = colors.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
-        } else {
-            IconAction(
-                icon = if (input.isNotBlank()) Icons.Outlined.Search else Icons.Outlined.Refresh,
-                contentDescription = if (input.isNotBlank()) "开始搜索" else "刷新搜索结果",
-                onClick = { if (input.isNotBlank()) onSubmit() else onRefresh() },
-                tint = colors.accent,
-                iconSize = 20.dp
-            )
+        }
+
+        item(key = "hot-header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.surfaceAlt)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "热门搜索",
+                    color = colors.textDim,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onOpenMoreHot)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "更多",
+                        color = colors.accent,
+                        fontSize = 13.5.sp
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+        }
+
+        if (hotTopics.isNotEmpty()) {
+            val rows = hotTopics.chunked(2)
+            items(
+                items = rows,
+                key = { row -> "hot-row-${row.joinToString("|")}" }
+            ) { pair ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text(
+                        text = pair[0],
+                        color = colors.text,
+                        fontSize = 14.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { onSelectQuery(pair[0]) }
+                            .padding(vertical = 2.dp)
+                    )
+                    if (pair.size > 1) {
+                        Text(
+                            text = pair[1],
+                            color = colors.text,
+                            fontSize = 14.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable { onSelectQuery(pair[1]) }
+                                .padding(vertical = 2.dp)
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
         }
     }
 }

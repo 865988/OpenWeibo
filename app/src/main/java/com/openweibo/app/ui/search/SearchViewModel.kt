@@ -17,9 +17,12 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.io.IOException
 
+import com.openweibo.app.data.HotCategory
+
 data class SearchUiState(
     val query: String = "",
     val posts: List<WeiboPost> = emptyList(),
+    val hotTopics: List<String> = emptyList(),
     val initialLoading: Boolean = false,
     val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
@@ -43,9 +46,11 @@ class SearchViewModel(
         )
     )
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
+    val history: StateFlow<List<String>> = container.searchHistoryStore.history
 
     private var nextPage = 1
     private var loadJob: Job? = null
+    private var hotLoaded = false
 
     init {
         viewModelScope.launch {
@@ -65,8 +70,31 @@ class SearchViewModel(
     }
 
     fun start() {
+        loadHotTopicsIfNeeded()
         if (activeQuery.isNotBlank()) {
+            container.searchHistoryStore.add(activeQuery)
             refresh()
+        }
+    }
+
+    private fun loadHotTopicsIfNeeded() {
+        if (hotLoaded) return
+        hotLoaded = true
+        val cookies = container.sessionManager.current?.cookies.orEmpty()
+        viewModelScope.launch {
+            runCatching {
+                val page = container.api.fetchHotSearch(cookies, HotCategory.Realtime)
+                page.items
+                    .filterNot { it.isAd }
+                    .map { it.title.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .take(8)
+            }.onSuccess { topics ->
+                if (topics.isNotEmpty()) {
+                    _state.value = _state.value.copy(hotTopics = topics)
+                }
+            }
         }
     }
 
@@ -77,11 +105,41 @@ class SearchViewModel(
         loadJob = null
         activeQuery = cleaned
         nextPage = 1
-        _state.value = SearchUiState(
+        container.searchHistoryStore.add(cleaned)
+        _state.value = _state.value.copy(
             query = cleaned,
-            initialLoading = true
+            posts = emptyList(),
+            initialLoading = true,
+            refreshing = false,
+            error = null,
+            loadMoreError = null,
+            endReached = false
         )
         refresh()
+    }
+
+    fun clearActiveQuery() {
+        loadJob?.cancel()
+        loadJob = null
+        activeQuery = ""
+        nextPage = 1
+        _state.value = _state.value.copy(
+            query = "",
+            posts = emptyList(),
+            initialLoading = false,
+            refreshing = false,
+            error = null,
+            loadMoreError = null,
+            endReached = false
+        )
+    }
+
+    fun removeHistory(query: String) {
+        container.searchHistoryStore.remove(query)
+    }
+
+    fun clearHistory() {
+        container.searchHistoryStore.clear()
     }
 
     fun refresh() {

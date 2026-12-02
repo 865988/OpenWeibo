@@ -32,26 +32,41 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -70,10 +85,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -98,6 +115,7 @@ import com.openweibo.app.data.WeiboPost
 import com.openweibo.app.data.WeiboUser
 import com.openweibo.app.ui.account.AccountScreen
 import com.openweibo.app.ui.components.AppSnackbar
+import com.openweibo.app.ui.components.Avatar
 import com.openweibo.app.ui.components.Hairline
 import com.openweibo.app.ui.chat.ChatThreadScreen
 import com.openweibo.app.ui.chat.ChatThreadViewModel
@@ -229,6 +247,7 @@ fun OpenWeiboRoot(
         var preparingEdit by remember { mutableStateOf(false) }
         var sharing by remember { mutableStateOf(false) }
         var pendingMessageUser by remember { mutableStateOf<WeiboUser?>(null) }
+        var pendingMainTab by remember { mutableStateOf<MainTab?>(null) }
         var overflowTarget by remember { mutableStateOf<WeiboPost?>(null) }
         var repostMenuTarget by remember { mutableStateOf<WeiboPost?>(null) }
         var repostSheetTarget by remember { mutableStateOf<WeiboPost?>(null) }
@@ -696,6 +715,9 @@ fun OpenWeiboRoot(
                     },
                     pendingMessageTarget = pendingMessageUser,
                     onPendingMessageConsumed = { pendingMessageUser = null },
+                    pendingMainTab = pendingMainTab,
+                    onPendingMainTabConsumed = { pendingMainTab = null },
+                    darkTheme = darkTheme,
                     onOpenUserByUid = ::openUserByUid,
                     currentVersion = currentVersion,
                     checkingUpdate = checkingUpdate,
@@ -720,6 +742,10 @@ fun OpenWeiboRoot(
                                     query = target.query,
                                     viewModel = searchViewModel,
                                     onClose = { popOverlay(entry.id) },
+                                    onOpenHotTab = {
+                                        closeOverlays()
+                                        pendingMainTab = MainTab.Hot
+                                    },
                                     onOpenImages = ::openViewer,
                                     onSaveImages = ::performSave,
                                     onOpenComments = { post ->
@@ -1257,6 +1283,9 @@ private fun MainScaffold(
     onLogout: () -> Unit,
     pendingMessageTarget: WeiboUser?,
     onPendingMessageConsumed: () -> Unit,
+    pendingMainTab: MainTab?,
+    onPendingMainTabConsumed: () -> Unit,
+    darkTheme: Boolean,
     onOpenUserByUid: (String) -> Unit,
     currentVersion: String,
     checkingUpdate: Boolean,
@@ -1266,6 +1295,8 @@ private fun MainScaffold(
 ) {
     val colors = AppTheme.colors
     var tab by rememberSaveable { mutableStateOf(MainTab.Timeline) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
     val sessionKey = session.uid + "-" + session.cookies.hashCode()
     val feedViewModel: FeedViewModel = viewModel(
         key = "feed-$sessionKey",
@@ -1281,7 +1312,6 @@ private fun MainScaffold(
     )
     var chatThread by remember { mutableStateOf<Triple<String, String, String>?>(null) }
 
-    // Opening a thread from a user profile: switch to the message tab first.
     LaunchedEffect(pendingMessageTarget) {
         val target = pendingMessageTarget ?: return@LaunchedEffect
         chatThread = Triple(target.id, target.screenName, target.avatarUrl)
@@ -1289,7 +1319,17 @@ private fun MainScaffold(
         onPendingMessageConsumed()
     }
 
-    BackHandler(enabled = (tab != MainTab.Timeline || chatThread != null) && !overlayOpen && !viewerOpen) {
+    LaunchedEffect(pendingMainTab) {
+        val target = pendingMainTab ?: return@LaunchedEffect
+        tab = target
+        onPendingMainTabConsumed()
+    }
+
+    BackHandler(enabled = drawerState.isOpen && !overlayOpen && !viewerOpen) {
+        drawerScope.launch { drawerState.close() }
+    }
+
+    BackHandler(enabled = !drawerState.isOpen && (tab != MainTab.Timeline || chatThread != null) && !overlayOpen && !viewerOpen) {
         if (tab == MainTab.Chat && chatThread != null) {
             chatThread = null
         } else {
@@ -1322,6 +1362,47 @@ private fun MainScaffold(
         }
     }
 
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = tab == MainTab.Timeline && !overlayOpen && !viewerOpen,
+        drawerContent = {
+            ShareDrawerContent(
+                session = session,
+                darkTheme = darkTheme,
+                onToggleDarkTheme = { enabled ->
+                    onThemeModeChange(if (enabled) ThemeMode.Dark else ThemeMode.Light)
+                },
+                onOpenProfile = {
+                    drawerScope.launch { drawerState.close() }
+                    onOpenUser(session.toWeiboUser())
+                },
+                onOpenFollowing = {
+                    drawerScope.launch { drawerState.close() }
+                    onOpenFollowing()
+                },
+                onOpenFollowers = {
+                    drawerScope.launch { drawerState.close() }
+                    onOpenFollowers()
+                },
+                onOpenMessages = {
+                    drawerScope.launch { drawerState.close() }
+                    tab = MainTab.Chat
+                },
+                onOpenHot = {
+                    drawerScope.launch { drawerState.close() }
+                    tab = MainTab.Hot
+                },
+                onCheckUpdate = {
+                    drawerScope.launch { drawerState.close() }
+                    onCheckUpdate()
+                },
+                onOpenSettings = {
+                    drawerScope.launch { drawerState.close() }
+                    tab = MainTab.Account
+                }
+            )
+        }
+    ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = colors.bg,
@@ -1356,6 +1437,10 @@ private fun MainScaffold(
                         onLoginExpired = onLoginExpired,
                         onCompose = onCompose,
                         onOpenSearch = onOpenSearch,
+                        onOpenDrawer = {
+                            drawerScope.launch { drawerState.open() }
+                        },
+                        onOpenMyPosts = { onOpenUser(session.toWeiboUser()) },
                         bottomBarVisible = bottomBarVisible,
                         onBottomBarVisibilityChange = { bottomBarVisible = it }
                     )
@@ -1441,6 +1526,176 @@ private fun MainScaffold(
                 )
             }
         }
+    }
+    }
+}
+
+@Composable
+private fun ShareDrawerContent(
+    session: Session,
+    darkTheme: Boolean,
+    onToggleDarkTheme: (Boolean) -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenFollowing: () -> Unit,
+    onOpenFollowers: () -> Unit,
+    onOpenMessages: () -> Unit,
+    onOpenHot: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val colors = AppTheme.colors
+    ModalDrawerSheet(
+        modifier = Modifier.width(300.dp),
+        drawerContainerColor = colors.surface,
+        windowInsets = WindowInsets(0, 0, 0, 0)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFFB38896),
+                                Color(0xFF8C7AA9),
+                                Color(0xFF7B6EA8)
+                            )
+                        )
+                    )
+                    .clickable(onClick = onOpenProfile)
+                    .statusBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 22.dp)
+            ) {
+                Column {
+                    Avatar(
+                        url = session.avatarUrl,
+                        name = session.screenName,
+                        size = 56.dp,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .border(2.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = session.screenName,
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = session.description.ifBlank { "点击查看个人主页" },
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            ShareDrawerRow(
+                icon = Icons.Outlined.PersonOutline,
+                label = "我的主页",
+                onClick = onOpenProfile
+            )
+            ShareDrawerRow(
+                icon = Icons.Outlined.PeopleOutline,
+                label = "我的关注",
+                onClick = onOpenFollowing
+            )
+            ShareDrawerRow(
+                icon = Icons.Outlined.Group,
+                label = "我的粉丝",
+                onClick = onOpenFollowers
+            )
+            ShareDrawerRow(
+                icon = Icons.Outlined.ChatBubbleOutline,
+                label = "我的消息与评论",
+                onClick = onOpenMessages
+            )
+            ShareDrawerRow(
+                icon = Icons.Outlined.Whatshot,
+                label = "热门搜索",
+                onClick = onOpenHot
+            )
+            Spacer(Modifier.height(6.dp))
+            Hairline(color = colors.borderSoft)
+            Spacer(Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleDarkTheme(!darkTheme) }
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DarkMode,
+                    contentDescription = "夜间模式",
+                    tint = colors.textDim,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(22.dp))
+                Text(
+                    text = "夜间模式",
+                    color = colors.text,
+                    fontSize = 15.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = darkTheme,
+                    onCheckedChange = onToggleDarkTheme
+                )
+            }
+
+            ShareDrawerRow(
+                icon = Icons.Outlined.SystemUpdate,
+                label = "检查更新",
+                onClick = onCheckUpdate
+            )
+            ShareDrawerRow(
+                icon = Icons.Outlined.Settings,
+                label = "账号与设置",
+                onClick = onOpenSettings
+            )
+            Spacer(Modifier.height(20.dp).navigationBarsPadding())
+        }
+    }
+}
+
+@Composable
+private fun ShareDrawerRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    val colors = AppTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = colors.textDim,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.width(22.dp))
+        Text(
+            text = label,
+            color = colors.text,
+            fontSize = 15.sp
+        )
     }
 }
 
