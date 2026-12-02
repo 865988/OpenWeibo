@@ -12,6 +12,10 @@ object WeiboText {
             doc.select("script, style, noscript").remove()
             doc.select("img").forEach { image ->
                 val alt = image.attr("alt").trim()
+                val src = image.attr("src").trim()
+                if (alt.startsWith("[") && alt.endsWith("]") && src.isNotBlank()) {
+                    WeiboEmojiRegistry.register(alt, src)
+                }
                 if (alt.isNotEmpty()) {
                     image.replaceWith(TextNode(alt))
                 } else {

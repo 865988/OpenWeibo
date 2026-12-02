@@ -443,26 +443,12 @@ private fun ExpandablePostText(
         }
     }
 
-    val accent = AppTheme.colors.accent
-    val styledText = remember(displayText, accent) {
-        buildAnnotatedString {
-            append(displayText)
-            POST_HIGHLIGHT_REGEX.findAll(displayText).forEach { match ->
-                addStyle(
-                    style = SpanStyle(color = accent),
-                    start = match.range.first,
-                    end = match.range.last + 1
-                )
-            }
-        }
-    }
-
-    Text(
-        text = styledText,
+    com.openweibo.app.ui.components.WeiboRichText(
+        text = displayText,
         color = color,
-        fontFamily = FontFamily.Default,
         fontSize = fontSize,
         lineHeight = lineHeight,
+        accentColor = AppTheme.colors.accent,
         maxLines = if (expanded) Int.MAX_VALUE else collapsedMaxLines,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { layout ->

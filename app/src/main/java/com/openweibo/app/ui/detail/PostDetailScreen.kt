@@ -807,18 +807,6 @@ private fun ShareCommentRow(
     onLike: () -> Unit
 ) {
     val colors = AppTheme.colors
-    val styledText = remember(comment.text, colors.accent) {
-        buildAnnotatedString {
-            append(comment.text)
-            COMMENT_HIGHLIGHT_REGEX.findAll(comment.text).forEach { match ->
-                addStyle(
-                    style = SpanStyle(color = colors.accent),
-                    start = match.range.first,
-                    end = match.range.last + 1
-                )
-            }
-        }
-    }
 
     Row(
         modifier = Modifier
@@ -908,12 +896,12 @@ private fun ShareCommentRow(
 
             if (comment.text.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = styledText,
+                com.openweibo.app.ui.components.WeiboRichText(
+                    text = comment.text,
                     color = colors.text,
-                    fontFamily = FontFamily.Default,
                     fontSize = 14.5.sp,
-                    lineHeight = 22.sp
+                    lineHeight = 22.sp,
+                    accentColor = colors.accent
                 )
             }
 
@@ -945,7 +933,7 @@ private fun ShareCommentRow(
                     comment.replies.forEach { reply ->
                         val isAuthor = postAuthorId.isNotBlank() &&
                             reply.user.id.trim() == postAuthorId.trim()
-                        val line = buildAnnotatedString {
+                        val prefix = buildAnnotatedString {
                             pushStyle(
                                 SpanStyle(
                                     color = colors.accent,
@@ -967,13 +955,14 @@ private fun ShareCommentRow(
                                 pop()
                             }
                             append("：")
-                            append(reply.text)
                         }
-                        Text(
-                            text = line,
+                        com.openweibo.app.ui.components.WeiboRichText(
+                            text = reply.text,
+                            prefix = prefix,
                             color = colors.text,
                             fontSize = 13.5.sp,
-                            lineHeight = 20.sp
+                            lineHeight = 20.sp,
+                            accentColor = colors.accent
                         )
                     }
                 }
@@ -1032,12 +1021,12 @@ private fun RepostRow(repost: WeiboRepost, onOpenUser: (WeiboUser) -> Unit) {
                 )
             }
             Spacer(Modifier.height(5.dp))
-            Text(
+            com.openweibo.app.ui.components.WeiboRichText(
                 text = repost.text.ifBlank { "转发微博" },
                 color = if (repost.text.isBlank()) colors.textFaint else colors.text,
-                fontFamily = FontFamily.Default,
                 fontSize = 14.sp,
-                lineHeight = 21.sp
+                lineHeight = 21.sp,
+                accentColor = colors.accent
             )
             if (repost.source.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))

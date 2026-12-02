@@ -273,6 +273,7 @@ fun OpenWeiboRoot(
 
         LaunchedEffect(Unit) {
             checkForUpdates(manual = false)
+            com.openweibo.app.data.WeiboEmojiRegistry.ensureRemoteCatalogLoaded()
         }
 
         fun closeOverlays() {

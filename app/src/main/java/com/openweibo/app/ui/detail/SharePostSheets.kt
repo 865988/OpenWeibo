@@ -4,11 +4,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,14 +21,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.SentimentSatisfied
@@ -49,6 +53,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -56,24 +63,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.openweibo.app.data.WeiboEmojiRegistry
 import com.openweibo.app.ui.components.Hairline
 import com.openweibo.app.ui.theme.AppTheme
 import kotlinx.coroutines.delay
-
-private val QUICK_WEIBO_EMOJIS = listOf(
-    "[doge]",
-    "[允悲]",
-    "[笑cry]",
-    "[吃瓜]",
-    "[赞]",
-    "[心]",
-    "[哈哈]",
-    "[泪]",
-    "[思考]",
-    "[鲜花]",
-    "[鼓掌]",
-    "[爱你]"
-)
 
 /**
  * Share-style centered repost menu dialog shown when tapping the repost icon.
@@ -131,7 +126,7 @@ private fun ShareDialogActionRow(
 
 /**
  * Share-style bottom sheet composer for writing a comment, reply, or repost.
- * Uses a soft translucent scrim instead of Share's solid-black background bug.
+ * Includes a real 8-column Weibo emoji image grid and soft translucent scrim.
  */
 @Composable
 fun ShareComposerSheet(
@@ -149,13 +144,31 @@ fun ShareComposerSheet(
 ) {
     val colors = AppTheme.colors
     val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val emojiCatalog by WeiboEmojiRegistry.catalog.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
-    var showEmojiBar by remember { mutableStateOf(false) }
+    var showEmojiPanel by remember { mutableStateOf(false) }
     val canSend = !submitting && (allowEmptySubmit || value.isNotBlank())
+
+    LaunchedEffect(Unit) {
+        WeiboEmojiRegistry.ensureRemoteCatalogLoaded()
+    }
 
     LaunchedEffect(Unit) {
         delay(80)
         runCatching { focusRequester.requestFocus() }
+    }
+
+    fun deleteLastToken() {
+        if (value.isEmpty()) return
+        if (value.endsWith("]")) {
+            val openIdx = value.lastIndexOf('[')
+            if (openIdx >= 0 && value.length - openIdx <= 16) {
+                onValueChange(value.substring(0, openIdx))
+                return
+            }
+        }
+        onValueChange(value.dropLast(1))
     }
 
     Dialog(
@@ -307,38 +320,6 @@ fun ShareComposerSheet(
                     )
                 }
 
-                AnimatedVisibility(visible = showEmojiBar) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(colors.surfaceAlt)
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        QUICK_WEIBO_EMOJIS.forEach { token ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(colors.surface)
-                                    .border(0.5.dp, colors.borderSoft, RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        if (value.length + token.length <= 140) {
-                                            onValueChange(value + token)
-                                        }
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    text = token,
-                                    color = colors.text,
-                                    fontSize = 12.5.sp
-                                )
-                            }
-                        }
-                    }
-                }
-
                 Hairline(color = colors.borderSoft)
 
                 Row(
@@ -364,10 +345,23 @@ fun ShareComposerSheet(
                         }
                     )
                     SheetToolbarIcon(
-                        icon = Icons.Outlined.SentimentSatisfied,
-                        contentDescription = "快捷表情",
-                        tint = if (showEmojiBar) colors.accent else colors.textDim,
-                        onClick = { showEmojiBar = !showEmojiBar }
+                        icon = if (showEmojiPanel) {
+                            Icons.Outlined.Keyboard
+                        } else {
+                            Icons.Outlined.SentimentSatisfied
+                        },
+                        contentDescription = if (showEmojiPanel) "切换键盘" else "微博表情",
+                        tint = if (showEmojiPanel) colors.accent else colors.textDim,
+                        onClick = {
+                            val next = !showEmojiPanel
+                            showEmojiPanel = next
+                            if (next) {
+                                keyboardController?.hide()
+                            } else {
+                                runCatching { focusRequester.requestFocus() }
+                                keyboardController?.show()
+                            }
+                        }
                     )
                     Spacer(Modifier.weight(1f))
                     Box(
@@ -395,6 +389,80 @@ fun ShareComposerSheet(
                         }
                     }
                 }
+
+                AnimatedVisibility(visible = showEmojiPanel) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.surface)
+                    ) {
+                        Hairline(color = colors.borderSoft)
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(8),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(
+                                items = emojiCatalog,
+                                key = { it.phrase }
+                            ) { emoji ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            if (value.length + emoji.phrase.length <= 140) {
+                                                onValueChange(value + emoji.phrase)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AsyncImage(
+                                        model = emoji.url,
+                                        contentDescription = emoji.phrase,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Hairline(color = colors.borderSoft)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(colors.surfaceAlt)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "微博表情",
+                                color = colors.textDim,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.surface)
+                                    .clickable { deleteLastToken() }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.Backspace,
+                                    contentDescription = "删除表情",
+                                    tint = colors.textDim,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -402,7 +470,7 @@ fun ShareComposerSheet(
 
 @Composable
 private fun SheetToolbarIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     contentDescription: String,
     tint: Color,
     onClick: () -> Unit
