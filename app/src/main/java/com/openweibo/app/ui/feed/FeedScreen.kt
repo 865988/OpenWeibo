@@ -208,7 +208,7 @@ fun FeedScreen(
     }
     LaunchedEffect(refreshNoticeToken) {
         if (refreshNoticeToken > 0 && showRefreshNotice) {
-            kotlinx.coroutines.delay(2000)
+            kotlinx.coroutines.delay(1000)
             showRefreshNotice = false
         }
     }

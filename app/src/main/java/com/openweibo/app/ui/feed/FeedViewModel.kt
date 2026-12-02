@@ -118,7 +118,7 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
         loadJob = viewModelScope.launch {
             try {
                 val page = container.api.fetchFeed(session.cookies, null)
-                applyFirstPage(session.uid, page, showNotice = !initial)
+                applyFirstPage(session.uid, page, showNotice = true)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -179,9 +179,15 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
         val sorted = withContext(Dispatchers.Default) {
             sortChronologically(page.posts).filterNot { it.user.id in muted }
         }
-        val notice = if (showNotice && previousIds.isNotEmpty()) {
-            val newCount = sorted.count { it.id !in previousIds }
-            if (newCount > 0) "更新了 $newCount 条新微博" else "已是最新微博"
+        val notice = if (showNotice) {
+            if (previousIds.isNotEmpty()) {
+                val newCount = sorted.count { it.id !in previousIds }
+                if (newCount > 0) "更新了 $newCount 条新微博" else "已是最新微博"
+            } else if (sorted.isNotEmpty()) {
+                "更新了 ${sorted.size} 条新微博"
+            } else {
+                null
+            }
         } else {
             null
         }
