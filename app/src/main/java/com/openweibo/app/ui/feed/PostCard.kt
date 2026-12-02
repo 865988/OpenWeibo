@@ -302,7 +302,7 @@ private fun ShareFooterAction(
     val colors = AppTheme.colors
     Row(
         modifier = modifier
-            .height(38.dp)
+            .height(44.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
@@ -311,15 +311,15 @@ private fun ShareFooterAction(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = colors.textFaint,
-            modifier = Modifier.size(18.dp)
+            tint = colors.textDim,
+            modifier = Modifier.size(20.dp)
         )
         if (count > 0) {
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = TimeUtils.formatCount(count),
-                style = monoStyle(11.5, FontWeight.Normal, 0.1),
-                color = colors.textFaint,
+                style = monoStyle(12.5, FontWeight.Medium, 0.1),
+                color = colors.textDim,
                 maxLines = 1
             )
         }
