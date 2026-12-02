@@ -1005,8 +1005,17 @@ private fun ShareCommentRow(
                             }
                             append("：")
                         }
+                        val parentName = comment.user.screenName.trim()
+                        val displayReplyText = if (parentName.isNotEmpty()) {
+                            reply.text
+                                .removePrefix("回复@$parentName:")
+                                .removePrefix("回复@$parentName：")
+                                .trimStart()
+                        } else {
+                            reply.text
+                        }
                         com.openweibo.app.ui.components.WeiboRichText(
-                            text = reply.text,
+                            text = displayReplyText,
                             prefix = prefix,
                             color = colors.text,
                             fontSize = 13.5.sp,
