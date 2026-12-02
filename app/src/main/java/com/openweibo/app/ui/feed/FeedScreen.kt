@@ -208,7 +208,7 @@ fun FeedScreen(
     }
     LaunchedEffect(refreshNoticeToken) {
         if (refreshNoticeToken > 0 && showRefreshNotice) {
-            kotlinx.coroutines.delay(1000)
+            kotlinx.coroutines.delay(2000)
             showRefreshNotice = false
         }
     }
@@ -412,36 +412,39 @@ fun FeedScreen(
 
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showRefreshNotice && refreshNoticeText.isNotEmpty() && !showGroupDropdown,
-                    enter = androidx.compose.animation.expandHorizontally(
-                        expandFrom = Alignment.CenterHorizontally,
-                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 220)
-                    ) + fadeIn(
-                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 180)
+                    enter = expandVertically(
+                        expandFrom = Alignment.Top,
+                        clip = true,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            durationMillis = 300,
+                            easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                        )
                     ),
-                    exit = androidx.compose.animation.shrinkHorizontally(
-                        shrinkTowards = Alignment.CenterHorizontally,
-                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 200)
-                    ) + fadeOut(
-                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
+                    exit = shrinkVertically(
+                        shrinkTowards = Alignment.Top,
+                        clip = true,
+                        animationSpec = androidx.compose.animation.core.tween(
+                            durationMillis = 200,
+                            easing = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 1f, 1f)
+                        )
                     ),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 8.dp)
+                        .padding(top = 10.dp)
                 ) {
-                    androidx.compose.material3.Surface(
-                        shape = CircleShape,
-                        color = AppTheme.colors.accent.copy(alpha = 0.94f),
-                        shadowElevation = 3.dp
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(AppTheme.colors.accent.copy(alpha = 0.92f))
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = refreshNoticeText,
                             color = AppTheme.colors.onAccent,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                            softWrap = false
                         )
                     }
                 }
