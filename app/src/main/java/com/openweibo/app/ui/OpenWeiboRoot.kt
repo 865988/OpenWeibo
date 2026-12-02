@@ -686,6 +686,13 @@ fun OpenWeiboRoot(
                                 }
                             }
                         }
+                    },
+                    com.openweibo.app.ui.detail.LocalMentionUserSource provides object : com.openweibo.app.ui.detail.MentionUserSource {
+                        override suspend fun loadFollowing(page: Int) =
+                            container.api.fetchFollowing(currentSession, currentSession.uid, page)
+
+                        override suspend fun searchUsers(query: String) =
+                            container.api.searchUsers(currentSession, query)
                     }
                 ) {
                 val sessionKey = "${currentSession.uid}-${currentSession.cookies.hashCode()}"

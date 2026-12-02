@@ -7,6 +7,7 @@ import android.text.Editable
 import android.text.InputFilter
 import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
 import android.text.style.ImageSpan
 import android.util.TypedValue
 import android.view.Gravity
@@ -197,13 +198,16 @@ fun ShareComposerSheet(
     val colors = AppTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val mentionSource = LocalMentionUserSource.current
     val emojiCatalog by WeiboEmojiRegistry.catalog.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
     var showEmojiPanel by remember { mutableStateOf(false) }
+    var showMentionPicker by remember { mutableStateOf(false) }
     var editTextRef by remember { mutableStateOf<EditText?>(null) }
     val bitmapCache = remember { mutableStateMapOf<String, Bitmap>() }
     var bitmapVersion by remember { mutableIntStateOf(0) }
     val loadingPhrases = remember { mutableSetOf<String>() }
+    val accentColorArgb = colors.accent.toArgb()
     val canSend = !submitting && (allowEmptySubmit || value.isNotBlank())
 
     fun requestEmojiBitmap(phrase: String, url: String) {
@@ -228,10 +232,23 @@ fun ShareComposerSheet(
     }
 
     fun applyEmojiSpans(editText: EditText, editable: Editable) {
-        val existing = editable.getSpans(0, editable.length, ImageSpan::class.java)
-        existing.forEach { editable.removeSpan(it) }
+        val existingImages = editable.getSpans(0, editable.length, ImageSpan::class.java)
+        existingImages.forEach { editable.removeSpan(it) }
+        val existingColors = editable.getSpans(0, editable.length, ForegroundColorSpan::class.java)
+        existingColors.forEach { editable.removeSpan(it) }
+
+        val textStr = editable.toString()
+        Regex("(#[^#\\n]{1,40}#)|(@[\\u4E00-\\u9FA5A-Za-z0-9_-]{1,30})").findAll(textStr).forEach { match ->
+            editable.setSpan(
+                ForegroundColorSpan(accentColorArgb),
+                match.range.first,
+                match.range.last + 1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+
         val iconPx = (editText.textSize * 1.32f).toInt().coerceAtLeast(24)
-        EMOJI_SPAN_REGEX.findAll(editable.toString()).forEach { match ->
+        EMOJI_SPAN_REGEX.findAll(textStr).forEach { match ->
             val phrase = match.value
             val url = WeiboEmojiRegistry.urlFor(phrase) ?: return@forEach
             val bmp = bitmapCache[phrase]
@@ -534,7 +551,15 @@ fun ShareComposerSheet(
                         icon = Icons.Outlined.AlternateEmail,
                         contentDescription = "提及用户",
                         tint = colors.textDim,
-                        onClick = { insertAtCursor("@") }
+                        onClick = {
+                            if (mentionSource != null) {
+                                showEmojiPanel = false
+                                hideKeyboard(editTextRef)
+                                showMentionPicker = true
+                            } else {
+                                insertAtCursor("@")
+                            }
+                        }
                     )
                     SheetToolbarIcon(
                         icon = Icons.Outlined.Tag,
@@ -664,6 +689,22 @@ fun ShareComposerSheet(
                     }
                 }
             }
+        }
+
+        if (showMentionPicker && mentionSource != null) {
+            ShareMentionPickerDialog(
+                source = mentionSource,
+                onDismiss = {
+                    showMentionPicker = false
+                    showKeyboard(editTextRef)
+                },
+                onConfirm = { users ->
+                    showMentionPicker = false
+                    val text = users.joinToString(" ", postfix = " ") { "@${it.screenName}" }
+                    insertAtCursor(text)
+                    showKeyboard(editTextRef)
+                }
+            )
         }
     }
 }

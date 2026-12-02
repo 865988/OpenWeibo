@@ -397,6 +397,22 @@ class WeiboApi(
         fallback = "关注列表加载失败，请重试"
     )
 
+    suspend fun searchUsers(
+        session: Session,
+        query: String
+    ): List<WeiboUser> = withContext(Dispatchers.IO) {
+        val cleaned = query.trim()
+        if (cleaned.isBlank()) return@withContext emptyList()
+        val containerId = "100103type=3&q=$cleaned"
+        val url = "https://m.weibo.cn/api/container/getIndex".toHttpUrl().newBuilder()
+            .addQueryParameter("containerid", containerId)
+            .addQueryParameter("page_type", "searchall")
+            .build()
+            .toString()
+        val root = executeMobileJson(url, session.cookies)
+        WeiboParser.parseUserPage(root, 1).users
+    }
+
     private suspend fun fetchUserList(
         session: Session,
         uid: String,
