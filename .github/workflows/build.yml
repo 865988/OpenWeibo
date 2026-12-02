@@ -33,7 +33,11 @@ jobs:
       - name: Compute semantic version
         id: ver
         run: |
-          CURRENT=$(grep -E '^VERSION_NAME=' version.properties | cut -d'=' -f2 | tr -d '[:space:]')
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            git fetch origin main --depth=2 || true
+            CURRENT=$(git show origin/main:version.properties 2>/dev/null | grep -E '^VERSION_NAME=' | cut -d'=' -f2 | tr -d '[:space:]')
+          fi
+          CURRENT=${CURRENT:-$(grep -E '^VERSION_NAME=' version.properties | cut -d'=' -f2 | tr -d '[:space:]')}
           CURRENT=${CURRENT:-1.0.0}
           NEXT="$CURRENT"
           BUMPED="false"
@@ -133,10 +137,15 @@ jobs:
           VERSION="${{ steps.ver.outputs.version }}"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add version.properties
-          git commit -m "chore(release): bump version to v${VERSION} [skip ci]"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          git checkout -- version.properties
+          git fetch origin main
+          git checkout -B main origin/main
+          echo "VERSION_NAME=${VERSION}" > version.properties
+          if ! git diff --quiet version.properties; then
+            git add version.properties
+            git commit -m "chore(release): bump version to v${VERSION} [skip ci]"
+            git push origin HEAD:main
+          fi
 
       - name: Publish GitHub Release
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
