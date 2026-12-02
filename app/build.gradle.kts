@@ -1,10 +1,27 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+}
+
+val versionProps = Properties().apply {
+    val file = rootProject.file("version.properties")
+    if (file.isFile) file.inputStream().use(::load)
+}
+val appVersionName: String = (project.findProperty("versionName") as? String)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: versionProps.getProperty("VERSION_NAME", "1.0.0").trim()
+val appVersionCode: Int = run {
+    val parts = appVersionName.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+    val major = parts.getOrElse(0) { 1 }
+    val minor = parts.getOrElse(1) { 0 }
+    val patch = parts.getOrElse(2) { 0 }
+    major * 10000 + minor * 100 + patch
 }
 
 android {
@@ -15,9 +32,9 @@ android {
         applicationId = "com.openweibo.app"
         minSdk = 36
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.13.0"
-        base.archivesName.set("OpenWeibo-v$versionName")
+        versionCode = appVersionCode
+        versionName = appVersionName
+        base.archivesName.set("OpenWeibo-v$appVersionName")
     }
 
     signingConfigs {

@@ -122,7 +122,7 @@ class UpdateChecker(private val context: Context) {
             val url = obj.str("browser_download_url")
             if (name.endsWith(".apk") && isTrustedGitHubDownloadUrl(url)) name to url else null
         }
-        return apkAssets.firstOrNull { (name, _) -> "release" in name }?.second
+        return apkAssets.firstOrNull { (name, _) -> "debug" !in name }?.second
             ?: apkAssets.firstOrNull()?.second
     }
 
