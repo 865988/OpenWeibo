@@ -108,11 +108,16 @@ import com.openweibo.app.ui.compose.ComposeViewModel
 import com.openweibo.app.ui.detail.DetailTab
 import com.openweibo.app.ui.detail.PostDetailScreen
 import com.openweibo.app.ui.detail.PostDetailViewModel
+import com.openweibo.app.ui.detail.ShareComposerSheet
+import com.openweibo.app.ui.detail.ShareRepostMenuDialog
 import com.openweibo.app.ui.feed.DeletePostDialog
 import com.openweibo.app.ui.feed.FeedScreen
 import com.openweibo.app.ui.feed.FeedViewModel
 import com.openweibo.app.ui.feed.LocalLongTextLoader
+import com.openweibo.app.ui.feed.LocalPostDetailTopHandler
+import com.openweibo.app.ui.feed.LocalPostLikeHandler
 import com.openweibo.app.ui.feed.LocalPostOverflowHandler
+import com.openweibo.app.ui.feed.LocalPostRepostHandler
 import com.openweibo.app.ui.feed.LongTextLoader
 import com.openweibo.app.ui.feed.PostManageDialog
 import com.openweibo.app.ui.followers.FollowersMode
@@ -156,7 +161,11 @@ private data class VideoSaveRequest(
 )
 
 private sealed interface OverlayTarget {
-    data class Detail(val post: WeiboPost, val tab: DetailTab) : OverlayTarget
+    data class Detail(
+        val post: WeiboPost,
+        val tab: DetailTab,
+        val scrollToSection: Boolean = false
+    ) : OverlayTarget
     data class Profile(val user: WeiboUser) : OverlayTarget
     data class Search(val query: String) : OverlayTarget
     data object Followers : OverlayTarget
@@ -221,6 +230,11 @@ fun OpenWeiboRoot(
         var sharing by remember { mutableStateOf(false) }
         var pendingMessageUser by remember { mutableStateOf<WeiboUser?>(null) }
         var overflowTarget by remember { mutableStateOf<WeiboPost?>(null) }
+        var repostMenuTarget by remember { mutableStateOf<WeiboPost?>(null) }
+        var repostSheetTarget by remember { mutableStateOf<WeiboPost?>(null) }
+        var outerRepostDraft by rememberSaveable { mutableStateOf("") }
+        var outerRepostAlsoComment by rememberSaveable { mutableStateOf(false) }
+        var outerRepostSubmitting by remember { mutableStateOf(false) }
         var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
         var checkingUpdate by remember { mutableStateOf(false) }
         val currentVersion = remember { container.updateChecker.currentVersionName() }
@@ -427,12 +441,16 @@ fun OpenWeiboRoot(
             )
         }
 
-        fun openPost(post: WeiboPost, tab: DetailTab = DetailTab.Comments) {
+        fun openPost(
+            post: WeiboPost,
+            tab: DetailTab = DetailTab.Comments,
+            scrollToSection: Boolean = false
+        ) {
             if (post.id.isBlank() && post.bid.isBlank()) {
                 notify("这条微博暂时无法打开")
                 return
             }
-            pushOverlay(OverlayTarget.Detail(post, tab))
+            pushOverlay(OverlayTarget.Detail(post, tab, scrollToSection))
         }
 
         fun openProfile(user: WeiboUser) {            if (user.id.isBlank()) {
@@ -614,6 +632,29 @@ fun OpenWeiboRoot(
                     },
                     LocalPostOverflowHandler provides { post ->
                         overflowTarget = post
+                    },
+                    LocalPostDetailTopHandler provides { post ->
+                        openPost(post, DetailTab.Comments, scrollToSection = false)
+                    },
+                    LocalPostRepostHandler provides { post ->
+                        repostMenuTarget = post
+                    },
+                    LocalPostLikeHandler provides { post, like ->
+                        val activeSession = container.sessionManager.current
+                        if (activeSession != null && post.id.isNotBlank()) {
+                            scope.launch {
+                                runCatching {
+                                    container.api.setPostLike(activeSession, post.id, like)
+                                }.onFailure { error ->
+                                    if (error is AuthenticationException) {
+                                        closeOverlays()
+                                        container.feedCacheStore.clearAll()
+                                        container.sessionManager.clear()
+                                        notify("登录已过期，请重新登录")
+                                    }
+                                }
+                            }
+                        }
                     }
                 ) {
                 val sessionKey = "${currentSession.uid}-${currentSession.cookies.hashCode()}"
@@ -626,8 +667,8 @@ fun OpenWeiboRoot(
                     viewerOpen = viewer != null || videoTarget != null,
                     onOpenImages = ::openViewer,
                     onSaveImages = ::performSave,
-                    onOpenComments = { post -> openPost(post, DetailTab.Comments) },
-                    onOpenReposts = { post -> openPost(post, DetailTab.Reposts) },
+                    onOpenComments = { post -> openPost(post, DetailTab.Comments, scrollToSection = true) },
+                    onOpenReposts = { post -> openPost(post, DetailTab.Reposts, scrollToSection = true) },
                     onOpenVideo = ::openVideo,
                     onOpenUser = ::openProfile,
                     onOpenHotItem = { item ->
@@ -681,10 +722,10 @@ fun OpenWeiboRoot(
                                     onOpenImages = ::openViewer,
                                     onSaveImages = ::performSave,
                                     onOpenComments = { post ->
-                                        openPost(post, DetailTab.Comments)
+                                        openPost(post, DetailTab.Comments, scrollToSection = true)
                                     },
                                     onOpenReposts = { post ->
-                                        openPost(post, DetailTab.Reposts)
+                                        openPost(post, DetailTab.Reposts, scrollToSection = true)
                                     },
                                     onOpenVideo = ::openVideo,
                                     onOpenUser = ::openProfile,
@@ -711,13 +752,14 @@ fun OpenWeiboRoot(
                                     post = target.post,
                                     viewModel = detailViewModel,
                                     initialTab = target.tab,
+                                    scrollToSection = target.scrollToSection,
                                     onClose = { popOverlay(entry.id) },
                                     onOpenImages = ::openViewer,
                                     onSaveImages = ::performSave,
                                     onOpenVideo = ::openVideo,
                                     onOpenUser = ::openProfile,
                                     onOpenPost = { post ->
-                                        openPost(post, DetailTab.Comments)
+                                        openPost(post, DetailTab.Comments, scrollToSection = false)
                                     },
                                     currentUid = currentSession.uid,
                                     onManagePost = { manageTarget = it },
@@ -746,10 +788,10 @@ fun OpenWeiboRoot(
                                     onOpenImages = ::openViewer,
                                     onSaveImages = ::performSave,
                                     onOpenComments = { post ->
-                                        openPost(post, DetailTab.Comments)
+                                        openPost(post, DetailTab.Comments, scrollToSection = true)
                                     },
                                     onOpenReposts = { post ->
-                                        openPost(post, DetailTab.Reposts)
+                                        openPost(post, DetailTab.Reposts, scrollToSection = true)
                                     },
                                     onOpenVideo = ::openVideo,
                                     onOpenUser = ::openProfile,
@@ -988,6 +1030,113 @@ fun OpenWeiboRoot(
                     onDelete = {
                         overflowTarget = null
                         requestDelete(post)
+                    }
+                )
+            }
+
+            repostMenuTarget?.let { post ->
+                ShareRepostMenuDialog(
+                    showViewReposts = true,
+                    onDismiss = { repostMenuTarget = null },
+                    onFastRepost = {
+                        repostMenuTarget = null
+                        val activeSession = container.sessionManager.current ?: return@ShareRepostMenuDialog
+                        scope.launch {
+                            try {
+                                container.api.repostStatus(activeSession, post.id, "", alsoComment = false)
+                                notify("已快转这条微博")
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: AuthenticationException) {
+                                closeOverlays()
+                                container.feedCacheStore.clearAll()
+                                container.sessionManager.clear()
+                                notify("登录已过期，请重新登录")
+                            } catch (error: Exception) {
+                                notify(error.message ?: "快转失败，请重试")
+                            }
+                        }
+                    },
+                    onWriteRepost = {
+                        repostMenuTarget = null
+                        outerRepostDraft = ""
+                        outerRepostAlsoComment = false
+                        repostSheetTarget = post
+                    },
+                    onViewReposts = {
+                        repostMenuTarget = null
+                        openPost(post, DetailTab.Reposts, scrollToSection = true)
+                    },
+                    onShareSystem = {
+                        repostMenuTarget = null
+                        val shareBody = buildString {
+                            append("@").append(post.user.screenName).append("：")
+                            append(post.text.take(180))
+                            if (post.webUrl.isNotBlank()) {
+                                append("\n").append(post.webUrl)
+                            }
+                        }
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, shareBody)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching {
+                            container.appContext.startActivity(
+                                Intent.createChooser(sendIntent, "分享微博")
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }.onFailure {
+                            notify("无法打开分享面板")
+                        }
+                    }
+                )
+            }
+
+            repostSheetTarget?.let { post ->
+                ShareComposerSheet(
+                    title = "转发 @${post.user.screenName} 的微博",
+                    placeholder = "说点什么吧......（可留空直接转发）",
+                    dualOptionLabel = "同时评论",
+                    value = outerRepostDraft,
+                    onValueChange = { outerRepostDraft = it },
+                    dualChecked = outerRepostAlsoComment,
+                    onDualCheckedChange = { outerRepostAlsoComment = it },
+                    allowEmptySubmit = true,
+                    submitting = outerRepostSubmitting,
+                    onDismiss = { repostSheetTarget = null },
+                    onSubmit = {
+                        val activeSession = container.sessionManager.current ?: return@ShareComposerSheet
+                        if (outerRepostSubmitting) return@ShareComposerSheet
+                        outerRepostSubmitting = true
+                        val content = outerRepostDraft
+                        val alsoComment = outerRepostAlsoComment
+                        scope.launch {
+                            try {
+                                container.api.repostStatus(
+                                    session = activeSession,
+                                    statusId = post.id,
+                                    content = content,
+                                    alsoComment = alsoComment
+                                )
+                                repostSheetTarget = null
+                                outerRepostDraft = ""
+                                outerRepostAlsoComment = false
+                                notify(if (alsoComment) "已转发并同步评论" else "已转发这条微博")
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: AuthenticationException) {
+                                repostSheetTarget = null
+                                closeOverlays()
+                                container.feedCacheStore.clearAll()
+                                container.sessionManager.clear()
+                                notify("登录已过期，请重新登录")
+                            } catch (error: Exception) {
+                                notify(error.message ?: "转发失败，请重试")
+                            } finally {
+                                outerRepostSubmitting = false
+                            }
+                        }
                     }
                 )
             }

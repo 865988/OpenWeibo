@@ -265,11 +265,21 @@ object WeiboParser {
         )
     }
 
-    fun parseComment(raw: JsonObject): WeiboComment? {
+    fun parseComment(raw: JsonObject, parseReplies: Boolean = true): WeiboComment? {
         val user = parseUser(raw["user"].asObjectOrNull()) ?: return null
         val id = raw.string("idstr", "id").ifBlank { raw.string("mid") }
         if (id.isBlank()) return null
         val text = WeiboText.plain(raw.string("text_raw").ifBlank { raw.string("text") })
+        val source = WeiboText.sourceLabel(raw.string("source"))
+        val pic = raw["pic"].asObjectOrNull()?.let(::parseSingleCommentPic)
+        val replies = if (parseReplies) {
+            raw["comments"].asArrayOrNull()
+                ?.mapNotNull { it.asObjectOrNull()?.let { child -> parseComment(child, parseReplies = false) } }
+                ?.take(3)
+                .orEmpty()
+        } else {
+            emptyList()
+        }
         return WeiboComment(
             id = id,
             text = text,
@@ -277,7 +287,36 @@ object WeiboParser {
             user = user,
             likeCount = raw.int("like_count", "like_counts"),
             floorNumber = raw.int("floor_number"),
-            replyCount = raw.int("total_number")
+            replyCount = raw.int("total_number"),
+            source = source,
+            pic = pic,
+            replies = replies,
+            liked = raw.boolean("liked")
+        )
+    }
+
+    private fun parseSingleCommentPic(pic: JsonObject): WeiboImage? {
+        val pid = pic.string("pid")
+        val large = pic["large"].asObjectOrNull()
+        val original = normalizeUrl(
+            large?.string("url").orEmpty().ifBlank {
+                pic.string("original_pic", "url", "bmiddle_pic")
+            }.ifBlank {
+                if (pid.isNotBlank()) deriveImage(pid, "large", "jpg") else ""
+            }
+        )
+        if (original.isBlank()) return null
+        val thumb = normalizeUrl(
+            pic.string("url", "bmiddle_pic", "thumbnail_pic").ifBlank { original }
+        )
+        val geo = large?.get("geo").asObjectOrNull() ?: pic["geo"].asObjectOrNull()
+        return WeiboImage(
+            thumbnailUrl = thumb.ifBlank { original },
+            originalUrl = original,
+            width = geo?.int("width") ?: 0,
+            height = geo?.int("height") ?: 0,
+            pid = pid,
+            isGif = isGifUrl(original)
         )
     }
 

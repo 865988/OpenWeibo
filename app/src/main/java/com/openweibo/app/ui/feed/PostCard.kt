@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Download
@@ -35,6 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +79,9 @@ import kotlin.math.roundToInt
 import androidx.compose.runtime.staticCompositionLocalOf
 
 val LocalPostOverflowHandler = staticCompositionLocalOf<((WeiboPost) -> Unit)?> { null }
+val LocalPostRepostHandler = staticCompositionLocalOf<((WeiboPost) -> Unit)?> { null }
+val LocalPostLikeHandler = staticCompositionLocalOf<((WeiboPost, Boolean) -> Unit)?> { null }
+val LocalPostDetailTopHandler = staticCompositionLocalOf<((WeiboPost) -> Unit)?> { null }
 
 private val POST_HIGHLIGHT_REGEX = Regex("(#[^#\\n]{1,40}#)|(@[\\u4E00-\\u9FA5A-Za-z0-9_-]{1,30})")
 
@@ -93,20 +98,40 @@ fun PostCard(
     onOpenOriginal: (WeiboPost) -> Unit = {},
     currentUid: String = "",
     onManagePost: (WeiboPost) -> Unit = {},
+    detailMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
-    val shape = RoundedCornerShape(16.dp)
+    val shape = if (detailMode) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp)
     val canManage = currentUid.isNotBlank() && sameUid(post.user.id, currentUid)
     val overflowHandler = LocalPostOverflowHandler.current
+    val repostHandler = LocalPostRepostHandler.current
+    val likeHandler = LocalPostLikeHandler.current
+    val detailTopHandler = LocalPostDetailTopHandler.current
+    var liked by rememberSaveable(post.id) { mutableStateOf(false) }
+    val displayedLikes = (post.likesCount + if (liked) 1 else 0).coerceAtLeast(0)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
+            .then(if (detailMode) Modifier else Modifier.clip(shape))
             .background(colors.surface)
-            .clickable { onOpenComments(post) }
-            .padding(start = 15.dp, end = 15.dp, top = 14.dp, bottom = 6.dp)
+            .then(
+                if (detailMode) {
+                    Modifier
+                } else {
+                    Modifier.clickable {
+                        val openTop = detailTopHandler
+                        if (openTop != null) openTop(post) else onOpenComments(post)
+                    }
+                }
+            )
+            .padding(
+                start = 15.dp,
+                end = 15.dp,
+                top = 14.dp,
+                bottom = if (detailMode) 14.dp else 6.dp
+            )
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Avatar(
@@ -165,7 +190,7 @@ fun PostCard(
                     }
                 }
             }
-            if (canManage) {
+            if (canManage && !detailMode) {
                 Spacer(Modifier.width(4.dp))
                 Box(
                     modifier = Modifier
@@ -193,8 +218,9 @@ fun PostCard(
                 color = colors.text,
                 fontSize = 15.5.sp,
                 lineHeight = 24.sp,
-                collapsedMaxLines = 12,
+                collapsedMaxLines = if (detailMode) Int.MAX_VALUE else 12,
                 compact = false,
+                autoExpand = detailMode,
                 onSnackbar = onSnackbar
             )
         }
@@ -239,57 +265,67 @@ fun PostCard(
             )
         }
 
-        Spacer(Modifier.height(12.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.5.dp)
-                .background(colors.borderSoft)
-        )
+        if (!detailMode) {
+            Spacer(Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(colors.borderSoft)
+            )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ShareFooterAction(
-                icon = Icons.Outlined.Repeat,
-                count = post.repostsCount,
-                contentDescription = "转发",
-                onClick = { onOpenReposts(post) },
-                modifier = Modifier.weight(1f)
-            )
-            ShareFooterAction(
-                icon = Icons.Outlined.ChatBubbleOutline,
-                count = post.commentsCount,
-                contentDescription = "评论",
-                onClick = { onOpenComments(post) },
-                modifier = Modifier.weight(1f)
-            )
-            ShareFooterAction(
-                icon = Icons.Outlined.FavoriteBorder,
-                count = post.likesCount,
-                contentDescription = "点赞",
-                onClick = { onOpenComments(post) },
-                modifier = Modifier.weight(1f)
-            )
-            ShareFooterAction(
-                icon = Icons.Outlined.MoreHoriz,
-                count = 0,
-                contentDescription = "更多操作",
-                onClick = {
-                    val handler = overflowHandler
-                    if (handler != null) {
-                        handler(post)
-                    } else if (canManage) {
-                        onManagePost(post)
-                    } else {
-                        onOpenComments(post)
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ShareFooterAction(
+                    icon = Icons.Outlined.Repeat,
+                    count = post.repostsCount,
+                    contentDescription = "转发",
+                    onClick = {
+                        val handler = repostHandler
+                        if (handler != null) handler(post) else onOpenReposts(post)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                ShareFooterAction(
+                    icon = Icons.Outlined.ChatBubbleOutline,
+                    count = post.commentsCount,
+                    contentDescription = "评论",
+                    onClick = { onOpenComments(post) },
+                    modifier = Modifier.weight(1f)
+                )
+                ShareFooterAction(
+                    icon = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    count = displayedLikes,
+                    contentDescription = if (liked) "取消点赞" else "点赞",
+                    tint = if (liked) colors.danger else colors.textDim,
+                    onClick = {
+                        val next = !liked
+                        liked = next
+                        likeHandler?.invoke(post, next)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                ShareFooterAction(
+                    icon = Icons.Outlined.MoreHoriz,
+                    count = 0,
+                    contentDescription = "更多操作",
+                    onClick = {
+                        val handler = overflowHandler
+                        if (handler != null) {
+                            handler(post)
+                        } else if (canManage) {
+                            onManagePost(post)
+                        } else {
+                            onOpenComments(post)
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }
@@ -300,9 +336,9 @@ private fun ShareFooterAction(
     count: Int,
     contentDescription: String,
     onClick: () -> Unit,
+    tint: Color = AppTheme.colors.textDim,
     modifier: Modifier = Modifier
 ) {
-    val colors = AppTheme.colors
     Row(
         modifier = modifier
             .height(44.dp)
@@ -314,7 +350,7 @@ private fun ShareFooterAction(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = colors.textDim,
+            tint = tint,
             modifier = Modifier.size(20.dp)
         )
         if (count > 0) {
@@ -322,7 +358,7 @@ private fun ShareFooterAction(
             Text(
                 text = TimeUtils.formatCount(count),
                 style = monoStyle(12.5, FontWeight.Medium, 0.1),
-                color = colors.textDim,
+                color = tint,
                 maxLines = 1
             )
         }
@@ -339,16 +375,39 @@ private fun ExpandablePostText(
     lineHeight: TextUnit,
     collapsedMaxLines: Int,
     compact: Boolean,
+    autoExpand: Boolean = false,
     onSnackbar: (String) -> Unit
 ) {
     val loader = LocalLongTextLoader.current
     val scope = rememberCoroutineScope()
-    var expanded by rememberSaveable(statusId, text, collapsedMaxLines) { mutableStateOf(false) }
+    var expanded by rememberSaveable(statusId, text, collapsedMaxLines) { mutableStateOf(autoExpand) }
     var fullText by remember(statusId, text) { mutableStateOf<String?>(null) }
     var loading by remember(statusId, text) { mutableStateOf(false) }
     var canExpand by remember(statusId, text) { mutableStateOf(false) }
     var loadFailed by remember(statusId, text) { mutableStateOf(false) }
     val displayText = fullText ?: text
+
+    LaunchedEffect(statusId, isLongText, autoExpand) {
+        if (autoExpand && isLongText && fullText == null && !loading) {
+            val activeLoader = loader
+            if (activeLoader != null && statusId.isNotBlank()) {
+                loading = true
+                try {
+                    val loaded = activeLoader.load(statusId)
+                    if (loaded.isNotBlank()) {
+                        fullText = loaded
+                        expanded = true
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Fall back to existing text if long-text fetch fails.
+                } finally {
+                    loading = false
+                }
+            }
+        }
+    }
 
     fun toggle() {
         if (loading) return

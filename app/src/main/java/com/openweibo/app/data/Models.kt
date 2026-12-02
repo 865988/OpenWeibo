@@ -211,7 +211,11 @@ data class WeiboComment(
     val user: WeiboUser,
     val likeCount: Int = 0,
     val floorNumber: Int = 0,
-    val replyCount: Int = 0
+    val replyCount: Int = 0,
+    val source: String = "",
+    val pic: WeiboImage? = null,
+    val replies: List<WeiboComment> = emptyList(),
+    val liked: Boolean = false
 )
 
 data class CommentCursor(

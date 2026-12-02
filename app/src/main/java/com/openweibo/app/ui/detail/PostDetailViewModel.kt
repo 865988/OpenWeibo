@@ -49,6 +49,9 @@ data class DetailUiState(
     val reposts: RepostListState = RepostListState(),
     val postingComment: Boolean = false,
     val postingRepost: Boolean = false,
+    val postLiked: Boolean = false,
+    val postLikeDelta: Int = 0,
+    val sortCommentsByTime: Boolean = false,
     val feedback: String? = null,
     val feedbackIsError: Boolean = false,
     val authExpired: Boolean = false,
@@ -93,6 +96,61 @@ class PostDetailViewModel(
         }
     }
 
+    fun toggleCommentSort() {
+        _state.value = _state.value.copy(
+            sortCommentsByTime = !_state.value.sortCommentsByTime
+        )
+    }
+
+    fun togglePostLike() {
+        val session = container.sessionManager.current ?: run {
+            _state.value = _state.value.copy(authExpired = true)
+            return
+        }
+        val nextLiked = !_state.value.postLiked
+        val nextDelta = if (nextLiked) _state.value.postLikeDelta + 1 else _state.value.postLikeDelta - 1
+        _state.value = _state.value.copy(
+            postLiked = nextLiked,
+            postLikeDelta = nextDelta
+        )
+        viewModelScope.launch {
+            try {
+                container.api.setPostLike(session, statusId, like = nextLiked)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: AuthenticationException) {
+                _state.value = _state.value.copy(
+                    postLiked = !nextLiked,
+                    postLikeDelta = if (nextLiked) nextDelta - 1 else nextDelta + 1,
+                    authExpired = true
+                )
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(
+                    postLiked = !nextLiked,
+                    postLikeDelta = if (nextLiked) nextDelta - 1 else nextDelta + 1,
+                    feedback = errorMessage(error, if (nextLiked) "点赞失败" else "取消点赞失败"),
+                    feedbackIsError = true
+                )
+            }
+        }
+    }
+
+    fun toggleCommentLike(commentId: String) {
+        val current = _state.value.comments
+        val updated = current.items.map { item ->
+            if (item.id == commentId) {
+                val nextLiked = !item.liked
+                item.copy(
+                    liked = nextLiked,
+                    likeCount = (item.likeCount + if (nextLiked) 1 else -1).coerceAtLeast(0)
+                )
+            } else {
+                item
+            }
+        }
+        _state.value = _state.value.copy(comments = current.copy(items = updated))
+    }
+
     fun refresh() {
         when (_state.value.tab) {
             DetailTab.Comments -> loadComments(refresh = true)
@@ -107,7 +165,11 @@ class PostDetailViewModel(
         }
     }
 
-    fun submitComment(text: String) {
+    fun submitComment(
+        text: String,
+        alsoRepost: Boolean = false,
+        replyTo: WeiboComment? = null
+    ) {
         val content = text.trim()
         if (content.isBlank() || _state.value.postingComment) return
         val session = container.sessionManager.current ?: run {
@@ -117,7 +179,22 @@ class PostDetailViewModel(
         _state.value = _state.value.copy(postingComment = true, feedback = null)
         viewModelScope.launch {
             try {
-                val comment = container.api.postComment(session, statusId, content)
+                val comment = if (replyTo != null) {
+                    container.api.replyComment(
+                        session = session,
+                        statusId = statusId,
+                        commentId = replyTo.id,
+                        content = content,
+                        alsoRepost = alsoRepost
+                    )
+                } else {
+                    container.api.postComment(
+                        session = session,
+                        statusId = statusId,
+                        content = content,
+                        alsoRepost = alsoRepost
+                    )
+                }
                 val current = _state.value
                 val comments = current.comments
                 val newItems = if (comment != null) {
@@ -131,6 +208,12 @@ class PostDetailViewModel(
                     comment != null -> maxOf(newItems.size, 1)
                     else -> comments.total
                 }
+                val feedbackMsg = when {
+                    replyTo != null && alsoRepost -> "回复已发布并同步转发"
+                    replyTo != null -> "回复已发布"
+                    alsoRepost -> "评论已发布并同步转发"
+                    else -> "评论已发布"
+                }
                 _state.value = current.copy(
                     postingComment = false,
                     comments = comments.copy(
@@ -139,7 +222,7 @@ class PostDetailViewModel(
                         started = true
                     ),
                     commentResetToken = current.commentResetToken + 1,
-                    feedback = "评论已发布",
+                    feedback = feedbackMsg,
                     feedbackIsError = false
                 )
                 if (comment == null) {
@@ -159,7 +242,7 @@ class PostDetailViewModel(
         }
     }
 
-    fun submitRepost(text: String) {
+    fun submitRepost(text: String, alsoComment: Boolean = false) {
         if (_state.value.postingRepost) return
         val session = container.sessionManager.current ?: run {
             _state.value = _state.value.copy(authExpired = true)
@@ -168,14 +251,18 @@ class PostDetailViewModel(
         _state.value = _state.value.copy(postingRepost = true, feedback = null)
         viewModelScope.launch {
             try {
-                container.api.repostStatus(session, statusId, text)
+                container.api.repostStatus(session, statusId, text, alsoComment = alsoComment)
                 _state.value = _state.value.copy(
                     postingRepost = false,
-                    tab = DetailTab.Reposts,
-                    feedback = "已转发这条微博",
+                    feedback = if (alsoComment) "已转发并同步评论" else "已转发这条微博",
                     feedbackIsError = false
                 )
-                loadReposts(refresh = true)
+                if (_state.value.tab == DetailTab.Reposts || _state.value.reposts.started) {
+                    loadReposts(refresh = true)
+                }
+                if (alsoComment) {
+                    loadComments(refresh = true)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

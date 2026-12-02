@@ -464,7 +464,8 @@ class WeiboApi(
     suspend fun postComment(
         session: Session,
         statusId: String,
-        content: String
+        content: String,
+        alsoRepost: Boolean = false
     ): WeiboComment? = withContext(Dispatchers.IO) {
         val root = executeFormPost(
             path = "/api/comments/create",
@@ -477,6 +478,37 @@ class WeiboApi(
             referer = "https://m.weibo.cn/detail/$statusId"
         )
         ensureWriteOk(root, "评论发送失败，请重试")
+        if (alsoRepost) {
+            runCatching { repostStatus(session, statusId, content, alsoComment = false) }
+        }
+        WeiboParser.parseComment(
+            root.asObject()?.get("data").asObject() ?: return@withContext null
+        )
+    }
+
+    suspend fun replyComment(
+        session: Session,
+        statusId: String,
+        commentId: String,
+        content: String,
+        alsoRepost: Boolean = false
+    ): WeiboComment? = withContext(Dispatchers.IO) {
+        val root = executeFormPost(
+            path = "/api/comments/reply",
+            session = session,
+            fields = listOf(
+                "cid" to commentId,
+                "content" to content,
+                "mid" to statusId,
+                "id" to statusId,
+                "reply" to commentId
+            ),
+            referer = "https://m.weibo.cn/detail/$statusId"
+        )
+        ensureWriteOk(root, "回复发送失败，请重试")
+        if (alsoRepost) {
+            runCatching { repostStatus(session, statusId, content, alsoComment = false) }
+        }
         WeiboParser.parseComment(
             root.asObject()?.get("data").asObject() ?: return@withContext null
         )
@@ -485,7 +517,8 @@ class WeiboApi(
     suspend fun repostStatus(
         session: Session,
         statusId: String,
-        content: String
+        content: String,
+        alsoComment: Boolean = false
     ): Boolean = withContext(Dispatchers.IO) {
         val fields = mutableListOf(
             "id" to statusId,
@@ -494,6 +527,9 @@ class WeiboApi(
         if (content.isNotBlank()) {
             fields += "content" to content.trim()
         }
+        if (alsoComment) {
+            fields += "dualPost" to "1"
+        }
         val root = executeFormPost(
             path = "/api/statuses/repost",
             session = session,
@@ -501,6 +537,27 @@ class WeiboApi(
             referer = "https://m.weibo.cn/compose/repost?id=$statusId"
         )
         ensureWriteOk(root, "转发失败，请重试")
+        true
+    }
+
+    suspend fun setPostLike(
+        session: Session,
+        statusId: String,
+        like: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        val path = if (like) "/api/attitudes/create" else "/api/attitudes/destroy"
+        val fields = if (like) {
+            listOf("id" to statusId, "attitude" to "heart")
+        } else {
+            listOf("id" to statusId)
+        }
+        val root = executeFormPost(
+            path = path,
+            session = session,
+            fields = fields,
+            referer = "https://m.weibo.cn/detail/$statusId"
+        )
+        ensureWriteOk(root, if (like) "点赞失败，请重试" else "取消点赞失败，请重试")
         true
     }
 
