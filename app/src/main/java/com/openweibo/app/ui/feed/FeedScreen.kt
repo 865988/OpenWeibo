@@ -196,6 +196,17 @@ fun FeedScreen(
         }
     }
 
+    var activeRefreshNotice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.newPostNotice) {
+        val notice = state.newPostNotice ?: return@LaunchedEffect
+        activeRefreshNotice = notice
+        viewModel.consumeNewPostNotice()
+        kotlinx.coroutines.delay(2200)
+        if (activeRefreshNotice == notice) {
+            activeRefreshNotice = null
+        }
+    }
+
     LaunchedEffect(listState, visiblePosts.size, state.endReached, state.loadingMore) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
             .distinctUntilChanged()
@@ -389,6 +400,31 @@ fun FeedScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = activeRefreshNotice != null && !showGroupDropdown,
+                    enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+                    exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 10.dp)
+                ) {
+                    activeRefreshNotice?.let { noticeText ->
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(AppTheme.colors.accent.copy(alpha = 0.92f))
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = noticeText,
+                                color = AppTheme.colors.onAccent,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
                 }

@@ -21,10 +21,21 @@ class SettingsStore(context: Context) {
     private val _themeMode = MutableStateFlow(loadThemeMode())
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
+    private val _ignoredUpdateVersion = MutableStateFlow(
+        prefs.getString(KEY_IGNORED_UPDATE, "").orEmpty()
+    )
+    val ignoredUpdateVersion: StateFlow<String> = _ignoredUpdateVersion.asStateFlow()
+
     fun setThemeMode(mode: ThemeMode) {
         if (_themeMode.value == mode) return
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
         _themeMode.value = mode
+    }
+
+    fun setIgnoredUpdateVersion(version: String) {
+        val cleaned = version.trim()
+        prefs.edit().putString(KEY_IGNORED_UPDATE, cleaned).apply()
+        _ignoredUpdateVersion.value = cleaned
     }
 
     private fun loadThemeMode(): ThemeMode {
@@ -35,5 +46,6 @@ class SettingsStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "openweibo_settings"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_IGNORED_UPDATE = "ignored_update_version"
     }
 }

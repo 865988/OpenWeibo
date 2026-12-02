@@ -131,6 +131,7 @@ fun PostDetailScreen(
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
     var showRepostMenu by remember { mutableStateOf(false) }
     var commentMenuTarget by remember { mutableStateOf<WeiboComment?>(null) }
+    var floorRepliesTarget by remember { mutableStateOf<WeiboComment?>(null) }
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = if (scrollToSection) 1 else 0
     )
@@ -379,6 +380,9 @@ fun PostDetailScreen(
                             onLikeComment = { comment ->
                                 viewModel.toggleCommentLike(comment.id)
                             },
+                            onOpenReplies = { comment ->
+                                floorRepliesTarget = comment
+                            },
                             onRetry = { viewModel.refresh() },
                             onLoadMore = { viewModel.loadMore() }
                         )
@@ -460,6 +464,29 @@ fun PostDetailScreen(
                 showRepostMenu = false
                 sharePostSystem()
             }
+        )
+    }
+
+    floorRepliesTarget?.let { parentComment ->
+        val latestParent = state.comments.items.firstOrNull { it.id == parentComment.id } ?: parentComment
+        CommentRepliesDialog(
+            parentComment = latestParent,
+            postAuthorId = post.user.id,
+            fetchReplies = { commentId, cursor -> viewModel.fetchCommentReplies(commentId, cursor) },
+            onOpenUser = { user ->
+                floorRepliesTarget = null
+                onOpenUser(user)
+            },
+            onReplyComment = { target ->
+                floorRepliesTarget = null
+                dualChecked = false
+                activeSheet = ActiveSheet.Comment(replyTo = target)
+            },
+            onLikeComment = { commentId, currentLiked ->
+                viewModel.toggleCommentLike(commentId, currentLiked)
+            },
+            onLoginExpired = onLoginExpired,
+            onDismiss = { floorRepliesTarget = null }
         )
     }
 
@@ -710,6 +737,7 @@ private fun LazyListScope.commentItems(
     onOpenImage: (WeiboImage, String) -> Unit,
     onReply: (WeiboComment) -> Unit,
     onLikeComment: (WeiboComment) -> Unit,
+    onOpenReplies: (WeiboComment) -> Unit,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit
 ) {
@@ -777,7 +805,8 @@ private fun LazyListScope.commentItems(
                     onOpenUser = onOpenUser,
                     onOpenImage = { img -> onOpenImage(img, comment.user.screenName) },
                     onReply = { onReply(comment) },
-                    onLike = { onLikeComment(comment) }
+                    onLike = { onLikeComment(comment) },
+                    onOpenReplies = { onOpenReplies(comment) }
                 )
                 Hairline(
                     modifier = Modifier.padding(start = 62.dp, end = 16.dp),
@@ -909,7 +938,8 @@ private fun ShareCommentRow(
     onOpenUser: (WeiboUser) -> Unit,
     onOpenImage: (WeiboImage) -> Unit,
     onReply: () -> Unit,
-    onLike: () -> Unit
+    onLike: () -> Unit,
+    onOpenReplies: () -> Unit
 ) {
     val colors = AppTheme.colors
 
@@ -1025,13 +1055,14 @@ private fun ShareCommentRow(
                 )
             }
 
-            if (comment.replies.isNotEmpty()) {
+            if (comment.replies.isNotEmpty() || comment.replyCount > 0) {
                 Spacer(Modifier.height(8.dp))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(6.dp))
                         .background(colors.surfaceAlt)
+                        .clickable(onClick = onOpenReplies)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
@@ -1077,6 +1108,15 @@ private fun ShareCommentRow(
                             fontSize = 13.5.sp,
                             lineHeight = 20.sp,
                             accentColor = colors.accent
+                        )
+                    }
+                    if (comment.replyCount > comment.replies.size || comment.replyCount > 1) {
+                        Text(
+                            text = "共 ${TimeUtils.formatCount(maxOf(comment.replyCount, comment.replies.size))} 条回复 >",
+                            color = colors.accent,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(top = 2.dp)
                         )
                     }
                 }

@@ -67,6 +67,8 @@ fun AccountScreen(
     onCheckUpdate: () -> Unit,
     mutedCount: Int = 0,
     onClearMuted: () -> Unit = {},
+    cacheSizeLabel: String = "",
+    onClearCache: () -> Unit = {},
     onThemeModeChange: (ThemeMode) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenFollowers: () -> Unit,
@@ -157,6 +159,13 @@ fun AccountScreen(
                         title = "保存位置",
                         subtitle = "图片保存至 Pictures/OpenWeibo，视频保存至 Movies/OpenWeibo",
                         trailing = { ValueTag("系统相册") }
+                    )
+                    Hairline()
+                    SettingRow(
+                        title = "图片与数据缓存",
+                        subtitle = "点击一键清理图片内存缓存与磁盘缓存，不影响登录状态",
+                        onClick = onClearCache,
+                        trailing = { ValueTag(cacheSizeLabel.ifBlank { "清理" }) }
                     )
                 }
 

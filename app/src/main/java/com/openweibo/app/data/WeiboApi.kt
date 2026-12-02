@@ -342,6 +342,19 @@ class WeiboApi(
         WeiboParser.parseCommentPage(root)
     }
 
+    suspend fun fetchCommentReplies(
+        session: Session,
+        commentId: String,
+        cursor: CommentCursor?
+    ): CommentPage = withContext(Dispatchers.IO) {
+        val builder = "https://m.weibo.cn/comments/hotFlowChild".toHttpUrl().newBuilder()
+            .addQueryParameter("cid", commentId)
+            .addQueryParameter("max_id", cursor?.maxId ?: "0")
+            .addQueryParameter("max_id_type", cursor?.maxIdType ?: "0")
+        val root = executeMobileJson(builder.build().toString(), session.cookies)
+        WeiboParser.parseCommentPage(root)
+    }
+
     suspend fun fetchReposts(
         session: Session,
         statusId: String,
@@ -588,6 +601,27 @@ class WeiboApi(
             session = session,
             fields = fields,
             referer = "https://m.weibo.cn/detail/$statusId"
+        )
+        ensureWriteOk(root, if (like) "点赞失败，请重试" else "取消点赞失败，请重试")
+        true
+    }
+
+    suspend fun setCommentLike(
+        session: Session,
+        commentId: String,
+        like: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        val path = if (like) "/api/attitudes/create" else "/api/attitudes/destroy"
+        val fields = if (like) {
+            listOf("id" to commentId, "type" to "comment", "attitude" to "heart")
+        } else {
+            listOf("id" to commentId, "type" to "comment")
+        }
+        val root = executeFormPost(
+            path = path,
+            session = session,
+            fields = fields,
+            referer = "https://m.weibo.cn/"
         )
         ensureWriteOk(root, if (like) "点赞失败，请重试" else "取消点赞失败，请重试")
         true

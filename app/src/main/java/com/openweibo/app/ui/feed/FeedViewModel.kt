@@ -32,7 +32,9 @@ data class FeedUiState(
     val endReached: Boolean = false,
     val lastUpdated: Long? = null,
     /** Increments every time a top-of-timeline refresh completes; drives scroll-to-top. */
-    val refreshCount: Int = 0
+    val refreshCount: Int = 0,
+    /** Subtle top notice shown after a manual refresh ("更新了 N 条新微博" / "已是最新微博"). */
+    val newPostNotice: String? = null
 )
 
 class FeedViewModel(private val container: AppContainer) : ViewModel() {
@@ -116,7 +118,7 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
         loadJob = viewModelScope.launch {
             try {
                 val page = container.api.fetchFeed(session.cookies, null)
-                applyFirstPage(session.uid, page)
+                applyFirstPage(session.uid, page, showNotice = !initial)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -127,6 +129,12 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
             } finally {
                 _state.value = _state.value.copy(initialLoading = false, refreshing = false)
             }
+        }
+    }
+
+    fun consumeNewPostNotice() {
+        if (_state.value.newPostNotice != null) {
+            _state.value = _state.value.copy(newPostNotice = null)
         }
     }
 
@@ -165,10 +173,17 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private suspend fun applyFirstPage(uid: String, page: FeedPage) {
+    private suspend fun applyFirstPage(uid: String, page: FeedPage, showNotice: Boolean) {
+        val previousIds = _state.value.posts.mapTo(HashSet()) { it.id }
         val muted = container.mutedUsersStore.mutedUids.value
         val sorted = withContext(Dispatchers.Default) {
             sortChronologically(page.posts).filterNot { it.user.id in muted }
+        }
+        val notice = if (showNotice && previousIds.isNotEmpty()) {
+            val newCount = sorted.count { it.id !in previousIds }
+            if (newCount > 0) "更新了 $newCount 条新微博" else "已是最新微博"
+        } else {
+            null
         }
         cursor = page.nextCursor
         _state.value = _state.value.copy(
@@ -180,7 +195,8 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
             endReached = !page.hasMore || page.nextCursor == null,
             authExpired = false,
             lastUpdated = System.currentTimeMillis(),
-            refreshCount = _state.value.refreshCount + 1
+            refreshCount = _state.value.refreshCount + 1,
+            newPostNotice = notice
         )
         container.feedCacheStore.save(uid, sorted)
     }

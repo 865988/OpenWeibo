@@ -7,25 +7,38 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.TextUnit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.openweibo.app.data.WeiboEmojiRegistry
 import com.openweibo.app.ui.theme.AppTheme
 
+interface RichTextClickHandler {
+    fun onTopicClick(topic: String)
+    fun onMentionClick(screenName: String)
+    fun onUrlClick(url: String)
+}
+
+val LocalRichTextClickHandler = staticCompositionLocalOf<RichTextClickHandler?> { null }
+
 private val RICH_TOKEN_REGEX = Regex(
-    "(\\[[^\\[\\]\\n]{1,14}\\])|(#[^#\\n]{1,40}#)|(@[\\u4E00-\\u9FA5A-Za-z0-9_-]{1,30})"
+    "(\\[[^\\[\\]\\n]{1,14}\\])|(#[^#\\n]{1,40}#)|(@[\\u4E00-\\u9FA5A-Za-z0-9_-]{1,30})|(https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)"
 )
 
 @Composable
@@ -42,10 +55,25 @@ fun WeiboRichText(
     onTextLayout: ((TextLayoutResult) -> Unit)? = null
 ) {
     val registryVersion by WeiboEmojiRegistry.version.collectAsStateWithLifecycle()
+    val clickHandler = LocalRichTextClickHandler.current
     val emojiSize = remember(fontSize) { fontSize * 1.28f }
 
-    val (annotated, inlineContent) = remember(text, prefix, accentColor, emojiSize, registryVersion) {
+    val (annotated, inlineContent) = remember(
+        text,
+        prefix,
+        accentColor,
+        emojiSize,
+        registryVersion,
+        clickHandler
+    ) {
         val inlineMap = LinkedHashMap<String, InlineTextContent>()
+        val linkStyles = TextLinkStyles(style = SpanStyle(color = accentColor))
+        val urlStyles = TextLinkStyles(
+            style = SpanStyle(
+                color = accentColor,
+                textDecoration = TextDecoration.Underline
+            )
+        )
         val built = buildAnnotatedString {
             if (prefix != null) append(prefix)
             var cursor = 0
@@ -77,10 +105,56 @@ fun WeiboRichText(
                             )
                         }
                     }
-                } else if (token.startsWith("#") || token.startsWith("@")) {
-                    pushStyle(SpanStyle(color = accentColor))
-                    append(token)
-                    pop()
+                } else if (token.startsWith("#") && token.endsWith("#") && token.length > 2) {
+                    val topic = token.substring(1, token.length - 1).trim()
+                    if (clickHandler != null && topic.isNotEmpty()) {
+                        withLink(
+                            LinkAnnotation.Clickable(
+                                tag = "topic:$topic",
+                                styles = linkStyles
+                            ) { clickHandler.onTopicClick(topic) }
+                        ) {
+                            append(token)
+                        }
+                    } else {
+                        pushStyle(SpanStyle(color = accentColor))
+                        append(token)
+                        pop()
+                    }
+                } else if (token.startsWith("@") && token.length > 1) {
+                    val screenName = token.substring(1)
+                    if (clickHandler != null) {
+                        withLink(
+                            LinkAnnotation.Clickable(
+                                tag = "mention:$screenName",
+                                styles = linkStyles
+                            ) { clickHandler.onMentionClick(screenName) }
+                        ) {
+                            append(token)
+                        }
+                    } else {
+                        pushStyle(SpanStyle(color = accentColor))
+                        append(token)
+                        pop()
+                    }
+                } else if (token.startsWith("http://") || token.startsWith("https://")) {
+                    val trimmedUrl = token.trimEnd('.', ',', ';', '!', '?', ')')
+                    val trailing = token.substring(trimmedUrl.length)
+                    if (clickHandler != null && trimmedUrl.isNotBlank()) {
+                        withLink(
+                            LinkAnnotation.Clickable(
+                                tag = "url:$trimmedUrl",
+                                styles = urlStyles
+                            ) { clickHandler.onUrlClick(trimmedUrl) }
+                        ) {
+                            append(trimmedUrl)
+                        }
+                        if (trailing.isNotEmpty()) append(trailing)
+                    } else {
+                        pushStyle(SpanStyle(color = accentColor))
+                        append(token)
+                        pop()
+                    }
                 } else {
                     append(token)
                 }

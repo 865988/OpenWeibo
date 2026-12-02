@@ -130,20 +130,73 @@ class PostDetailViewModel(
         }
     }
 
-    fun toggleCommentLike(commentId: String) {
+    fun toggleCommentLike(commentId: String, currentLiked: Boolean? = null) {
+        val session = container.sessionManager.current ?: run {
+            _state.value = _state.value.copy(authExpired = true)
+            return
+        }
         val current = _state.value.comments
-        val updated = current.items.map { item ->
-            if (item.id == commentId) {
-                val nextLiked = !item.liked
-                item.copy(
-                    liked = nextLiked,
-                    likeCount = (item.likeCount + if (nextLiked) 1 else -1).coerceAtLeast(0)
-                )
-            } else {
-                item
+        val existing = current.items.firstOrNull { it.id == commentId }
+            ?: current.items.asSequence().flatMap { it.replies.asSequence() }.firstOrNull { it.id == commentId }
+        val wasLiked = currentLiked ?: existing?.liked ?: false
+        val nextLiked = !wasLiked
+
+        fun applyLikeState(items: List<WeiboComment>, liked: Boolean): List<WeiboComment> {
+            return items.map { item ->
+                when {
+                    item.id == commentId -> item.copy(
+                        liked = liked,
+                        likeCount = (item.likeCount + if (liked) 1 else -1).coerceAtLeast(0)
+                    )
+                    item.replies.any { it.id == commentId } -> item.copy(
+                        replies = item.replies.map { reply ->
+                            if (reply.id == commentId) {
+                                reply.copy(
+                                    liked = liked,
+                                    likeCount = (reply.likeCount + if (liked) 1 else -1).coerceAtLeast(0)
+                                )
+                            } else {
+                                reply
+                            }
+                        }
+                    )
+                    else -> item
+                }
             }
         }
-        _state.value = _state.value.copy(comments = current.copy(items = updated))
+
+        _state.value = _state.value.copy(
+            comments = current.copy(items = applyLikeState(current.items, nextLiked))
+        )
+        viewModelScope.launch {
+            try {
+                container.api.setCommentLike(session, commentId, like = nextLiked)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: AuthenticationException) {
+                val latest = _state.value.comments
+                _state.value = _state.value.copy(
+                    comments = latest.copy(items = applyLikeState(latest.items, wasLiked)),
+                    authExpired = true
+                )
+            } catch (error: Exception) {
+                val latest = _state.value.comments
+                _state.value = _state.value.copy(
+                    comments = latest.copy(items = applyLikeState(latest.items, wasLiked)),
+                    feedback = errorMessage(error, if (nextLiked) "点赞评论失败" else "取消点赞失败"),
+                    feedbackIsError = true
+                )
+            }
+        }
+    }
+
+    suspend fun fetchCommentReplies(
+        commentId: String,
+        cursor: CommentCursor? = null
+    ): com.openweibo.app.data.CommentPage {
+        val session = container.sessionManager.current
+            ?: throw AuthenticationException("登录状态已过期，请重新登录")
+        return container.api.fetchCommentReplies(session, commentId, cursor)
     }
 
     fun deleteComment(comment: WeiboComment) {

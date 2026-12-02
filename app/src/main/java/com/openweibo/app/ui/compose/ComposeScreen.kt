@@ -3,12 +3,24 @@ package com.openweibo.app.ui.compose
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.text.Editable
+import android.text.InputFilter
+import android.text.Spanned
+import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
+import android.text.style.ImageSpan
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +29,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,18 +45,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SentimentSatisfied
+import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -52,15 +72,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -68,11 +91,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import com.openweibo.app.data.ComposeVisibility
 import com.openweibo.app.data.MediaFile
 import com.openweibo.app.data.Session
+import com.openweibo.app.data.WeiboEmojiRegistry
 import com.openweibo.app.ui.components.Avatar
 import com.openweibo.app.ui.components.FilterPill
 import com.openweibo.app.ui.components.Hairline
@@ -81,12 +111,17 @@ import com.openweibo.app.ui.components.MonoLabel
 import com.openweibo.app.ui.components.PrimaryButton
 import com.openweibo.app.ui.components.SectionLabel
 import com.openweibo.app.ui.components.appPanel
+import com.openweibo.app.ui.detail.LocalMentionUserSource
+import com.openweibo.app.ui.detail.ShareMentionPickerDialog
 import com.openweibo.app.ui.theme.AppTheme
 import com.openweibo.app.ui.theme.monoStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
+
+private val COMPOSE_EMOJI_REGEX = Regex("\\[[^\\[\\]\\n]{1,14}\\]")
+private val COMPOSE_ACCENT_REGEX = Regex("(#[^#\\n]{1,40}#)|(@[\\u4E00-\\u9FA5A-Za-z0-9_-]{1,30})")
 
 @Composable
 fun ComposeScreen(
@@ -101,6 +136,145 @@ fun ComposeScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val mentionSource = LocalMentionUserSource.current
+    val emojiCatalog by WeiboEmojiRegistry.catalog.collectAsStateWithLifecycle()
+    var showEmojiPanel by remember { mutableStateOf(false) }
+    var showMentionPicker by remember { mutableStateOf(false) }
+    var editTextRef by remember { mutableStateOf<EditText?>(null) }
+    val bitmapCache = remember { mutableStateMapOf<String, Bitmap>() }
+    var bitmapVersion by remember { mutableIntStateOf(0) }
+    val loadingPhrases = remember { mutableSetOf<String>() }
+    val accentColorArgb = colors.accent.toArgb()
+
+    fun requestEmojiBitmap(phrase: String, url: String) {
+        if (bitmapCache.containsKey(phrase) || !loadingPhrases.add(phrase)) return
+        scope.launch {
+            try {
+                val loader = SingletonImageLoader.get(context)
+                val request = ImageRequest.Builder(context)
+                    .data(url)
+                    .allowHardware(false)
+                    .build()
+                val result = loader.execute(request)
+                if (result is SuccessResult) {
+                    bitmapCache[phrase] = result.image.toBitmap()
+                    bitmapVersion += 1
+                }
+            } finally {
+                loadingPhrases.remove(phrase)
+            }
+        }
+    }
+
+    fun applySpans(editText: EditText, editable: Editable) {
+        editable.getSpans(0, editable.length, ImageSpan::class.java).forEach { editable.removeSpan(it) }
+        editable.getSpans(0, editable.length, ForegroundColorSpan::class.java).forEach { editable.removeSpan(it) }
+        val textStr = editable.toString()
+        COMPOSE_ACCENT_REGEX.findAll(textStr).forEach { match ->
+            editable.setSpan(
+                ForegroundColorSpan(accentColorArgb),
+                match.range.first,
+                match.range.last + 1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+        val iconPx = (editText.textSize * 1.32f).toInt().coerceAtLeast(24)
+        COMPOSE_EMOJI_REGEX.findAll(textStr).forEach { match ->
+            val phrase = match.value
+            val url = WeiboEmojiRegistry.urlFor(phrase) ?: return@forEach
+            val bmp = bitmapCache[phrase]
+            if (bmp != null) {
+                val drawable = BitmapDrawable(editText.resources, bmp).apply {
+                    setBounds(0, 0, iconPx, iconPx)
+                }
+                editable.setSpan(
+                    ImageSpan(drawable, ImageSpan.ALIGN_BOTTOM),
+                    match.range.first,
+                    match.range.last + 1,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            } else {
+                requestEmojiBitmap(phrase, url)
+            }
+        }
+    }
+
+    fun hideKeyboard(editText: EditText?) {
+        val target = editText ?: return
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(target.windowToken, 0)
+    }
+
+    fun showKeyboard(editText: EditText?) {
+        val target = editText ?: return
+        target.showSoftInputOnFocus = true
+        target.requestFocus()
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    fun insertAtCursor(token: String, cursorOffsetFromEnd: Int = 0) {
+        val et = editTextRef
+        if (et == null) {
+            if (state.content.length + token.length <= ComposeViewModel.MAX_CONTENT_LENGTH) {
+                viewModel.updateContent(state.content + token)
+            }
+            return
+        }
+        val editable = et.editableText ?: return
+        val start = et.selectionStart.coerceIn(0, editable.length)
+        val end = et.selectionEnd.coerceIn(0, editable.length)
+        val lo = minOf(start, end)
+        val hi = maxOf(start, end)
+        if (editable.length - (hi - lo) + token.length > ComposeViewModel.MAX_CONTENT_LENGTH) return
+        editable.replace(lo, hi, token)
+        val targetCursor = (lo + token.length - cursorOffsetFromEnd).coerceIn(0, editable.length)
+        et.setSelection(targetCursor)
+        applySpans(et, editable)
+    }
+
+    fun deleteAtCursor() {
+        val et = editTextRef
+        if (et == null) {
+            if (state.content.isNotEmpty()) viewModel.updateContent(state.content.dropLast(1))
+            return
+        }
+        val editable = et.editableText ?: return
+        val start = et.selectionStart.coerceIn(0, editable.length)
+        val end = et.selectionEnd.coerceIn(0, editable.length)
+        if (start != end) {
+            editable.delete(minOf(start, end), maxOf(start, end))
+            et.setSelection(minOf(start, end))
+            applySpans(et, editable)
+            return
+        }
+        if (start <= 0) return
+        val before = editable.subSequence(0, start).toString()
+        val deleteFrom = if (before.endsWith("]")) {
+            val openIdx = before.lastIndexOf('[')
+            if (openIdx >= 0 && start - openIdx <= 16) openIdx else start - 1
+        } else {
+            start - 1
+        }
+        editable.delete(deleteFrom, start)
+        et.setSelection(deleteFrom.coerceIn(0, editable.length))
+        applySpans(et, editable)
+    }
+
+    LaunchedEffect(Unit) {
+        WeiboEmojiRegistry.ensureRemoteCatalogLoaded()
+    }
+
+    LaunchedEffect(bitmapVersion, editTextRef) {
+        val et = editTextRef ?: return@LaunchedEffect
+        val editable = et.editableText ?: return@LaunchedEffect
+        if (editable.isNotEmpty()) {
+            val selStart = et.selectionStart.coerceIn(0, editable.length)
+            val selEnd = et.selectionEnd.coerceIn(0, editable.length)
+            applySpans(et, editable)
+            et.setSelection(selStart, selEnd)
+        }
+    }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -186,31 +360,111 @@ fun ComposeScreen(
                         .appPanel()
                         .padding(14.dp)
                 ) {
-                    BasicTextField(
-                        value = state.content,
-                        onValueChange = viewModel::updateContent,
+                    val textColorArgb = colors.text.toArgb()
+                    val hintColorArgb = colors.textFaint.toArgb()
+                    val hintText = if (state.editing) "修改微博正文…" else "分享你的新鲜事…"
+                    AndroidView(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 148.dp),
-                        enabled = !state.publishing,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.text),
-                        cursorBrush = SolidColor(colors.text),
-                        decorationBox = { innerTextField ->
-                            Box {
-                                if (state.content.isBlank()) {
-                                    Text(
-                                        text = if (state.editing) "修改微博正文…" else "分享你的新鲜事…",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = colors.textFaint
-                                    )
+                            .heightIn(min = 148.dp, max = 280.dp),
+                        factory = { ctx ->
+                            EditText(ctx).apply {
+                                background = null
+                                gravity = Gravity.TOP or Gravity.START
+                                setPadding(0, 0, 0, 0)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                                setLineSpacing(6f, 1f)
+                                setTextColor(textColorArgb)
+                                setHintTextColor(hintColorArgb)
+                                hint = hintText
+                                filters = arrayOf(InputFilter.LengthFilter(ComposeViewModel.MAX_CONTENT_LENGTH))
+                                isFocusable = true
+                                isFocusableInTouchMode = true
+                                isEnabled = !state.publishing
+                                setText(state.content)
+                                setSelection(state.content.length)
+                                applySpans(this, editableText)
+
+                                var updating = false
+                                addTextChangedListener(object : TextWatcher {
+                                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                                    override fun afterTextChanged(s: Editable?) {
+                                        if (updating || s == null) return
+                                        updating = true
+                                        try {
+                                            applySpans(this@apply, s)
+                                            val current = s.toString()
+                                            if (current != state.content) {
+                                                viewModel.updateContent(current)
+                                            }
+                                        } finally {
+                                            updating = false
+                                        }
+                                    }
+                                })
+                                setOnClickListener {
+                                    if (showEmojiPanel) {
+                                        showEmojiPanel = false
+                                        showKeyboard(this)
+                                    }
                                 }
-                                innerTextField()
+                                editTextRef = this
+                            }
+                        },
+                        update = { et ->
+                            et.setTextColor(textColorArgb)
+                            et.setHintTextColor(hintColorArgb)
+                            et.hint = hintText
+                            et.isEnabled = !state.publishing
+                            et.showSoftInputOnFocus = !showEmojiPanel
+                            if (et.text.toString() != state.content) {
+                                et.setText(state.content)
+                                et.setSelection(state.content.length)
+                                applySpans(et, et.editableText)
                             }
                         }
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        MonoLabel("TEXT / 支持话题、@好友和链接", size = 8.5)
+                        ComposeQuickIcon(
+                            icon = Icons.Outlined.AlternateEmail,
+                            contentDescription = "提及用户",
+                            tint = colors.textDim,
+                            enabled = !state.publishing,
+                            onClick = {
+                                if (mentionSource != null) {
+                                    showEmojiPanel = false
+                                    hideKeyboard(editTextRef)
+                                    showMentionPicker = true
+                                } else {
+                                    insertAtCursor("@")
+                                }
+                            }
+                        )
+                        ComposeQuickIcon(
+                            icon = Icons.Outlined.Tag,
+                            contentDescription = "插入话题",
+                            tint = colors.textDim,
+                            enabled = !state.publishing,
+                            onClick = { insertAtCursor("##", cursorOffsetFromEnd = 1) }
+                        )
+                        ComposeQuickIcon(
+                            icon = if (showEmojiPanel) Icons.Outlined.Keyboard else Icons.Outlined.SentimentSatisfied,
+                            contentDescription = if (showEmojiPanel) "切换键盘" else "微博表情",
+                            tint = if (showEmojiPanel) colors.accent else colors.textDim,
+                            enabled = !state.publishing,
+                            onClick = {
+                                val next = !showEmojiPanel
+                                showEmojiPanel = next
+                                if (next) {
+                                    editTextRef?.showSoftInputOnFocus = false
+                                    hideKeyboard(editTextRef)
+                                } else {
+                                    showKeyboard(editTextRef)
+                                }
+                            }
+                        )
                         Spacer(Modifier.weight(1f))
                         MonoLabel(
                             text = "${state.content.length} / ${ComposeViewModel.MAX_CONTENT_LENGTH}",
@@ -354,13 +608,129 @@ fun ComposeScreen(
                         state.editing -> "保存修改"
                         else -> "发布微博"
                     },
-                    onClick = viewModel::publish,
+                    onClick = {
+                        hideKeyboard(editTextRef)
+                        viewModel.publish()
+                    },
                     enabled = state.canPublish,
                     loading = state.publishing,
                     modifier = Modifier.widthIn(min = 112.dp)
                 )
             }
+
+            AnimatedVisibility(visible = showEmojiPanel) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface)
+                ) {
+                    Hairline(color = colors.borderSoft)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(8),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(240.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(
+                            items = emojiCatalog,
+                            key = { it.phrase }
+                        ) { emoji ->
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        requestEmojiBitmap(emoji.phrase, emoji.url)
+                                        insertAtCursor(emoji.phrase)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AsyncImage(
+                                    model = emoji.url,
+                                    contentDescription = emoji.phrase,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                    }
+                    Hairline(color = colors.borderSoft)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.surfaceAlt)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "微博表情",
+                            color = colors.textDim,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surface)
+                                .clickable { deleteAtCursor() }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.Backspace,
+                                contentDescription = "删除表情",
+                                tint = colors.textDim,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
         }
+
+        if (showMentionPicker && mentionSource != null) {
+            ShareMentionPickerDialog(
+                source = mentionSource,
+                onDismiss = {
+                    showMentionPicker = false
+                    showKeyboard(editTextRef)
+                },
+                onConfirm = { users ->
+                    showMentionPicker = false
+                    val text = users.joinToString(" ", postfix = " ") { "@${it.screenName}" }
+                    insertAtCursor(text)
+                    showKeyboard(editTextRef)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ComposeQuickIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 

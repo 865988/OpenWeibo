@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Settings
@@ -71,6 +72,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -97,8 +99,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.SingletonImageLoader
 import com.openweibo.app.AppContainer
 import com.openweibo.app.data.AppUpdate
 import com.openweibo.app.data.AuthenticationException
@@ -119,6 +125,8 @@ import com.openweibo.app.ui.account.AccountScreen
 import com.openweibo.app.ui.components.AppSnackbar
 import com.openweibo.app.ui.components.Avatar
 import com.openweibo.app.ui.components.Hairline
+import com.openweibo.app.ui.components.LocalRichTextClickHandler
+import com.openweibo.app.ui.components.RichTextClickHandler
 import com.openweibo.app.ui.chat.ChatThreadScreen
 import com.openweibo.app.ui.chat.ChatThreadViewModel
 import com.openweibo.app.ui.message.MessageScreen
@@ -143,6 +151,7 @@ import com.openweibo.app.ui.feed.PostManageDialog
 import com.openweibo.app.ui.followers.FollowersMode
 import com.openweibo.app.ui.followers.FollowersScreen
 import com.openweibo.app.ui.followers.FollowersViewModel
+import com.openweibo.app.ui.history.HistoryScreen
 import com.openweibo.app.ui.hot.HotSearchScreen
 import com.openweibo.app.ui.hot.HotSearchViewModel
 import com.openweibo.app.ui.login.LoginScreen
@@ -160,6 +169,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 
 private data class ViewerState(
     val postId: String,
@@ -190,9 +201,12 @@ private sealed interface OverlayTarget {
     data class Search(val query: String) : OverlayTarget
     data object Followers : OverlayTarget
     data object Following : OverlayTarget
+    data object History : OverlayTarget
     data class Compose(val initialMedia: List<MediaFile> = emptyList()) : OverlayTarget
     data class Edit(val post: WeiboPost, val editable: EditablePost) : OverlayTarget
 }
+
+private const val UPDATE_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
 
 private data class OverlayEntry(
     val id: Long,
@@ -213,6 +227,7 @@ fun OpenWeiboRoot(
     onSharedUrisConsumed: () -> Unit = {}
 ) {
     val themeMode by container.settingsStore.themeMode.collectAsStateWithLifecycle()
+    val ignoredUpdateVersion by container.settingsStore.ignoredUpdateVersion.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
     val darkTheme = when (themeMode) {
         ThemeMode.System -> systemDark
@@ -259,8 +274,14 @@ fun OpenWeiboRoot(
         var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
         var showUpdateDialog by remember { mutableStateOf(false) }
         var checkingUpdate by remember { mutableStateOf(false) }
+        var lastUpdateCheckAt by remember { mutableLongStateOf(0L) }
+        var cacheSizeLabel by remember { mutableStateOf("计算中") }
         val currentVersion = remember { container.updateChecker.currentVersionName() }
         val mutedUids by container.mutedUsersStore.mutedUids.collectAsStateWithLifecycle()
+        val historyPosts by container.historyStore.items.collectAsStateWithLifecycle()
+        val visibleUpdateVersion = availableUpdate?.latestVersion?.takeIf {
+            it.isNotBlank() && it != ignoredUpdateVersion
+        }
 
         fun notify(message: String, long: Boolean = false) {
             if (message.isBlank()) return
@@ -273,6 +294,32 @@ fun OpenWeiboRoot(
             }
         }
 
+        fun refreshCacheSize() {
+            scope.launch {
+                val bytes = withContext(Dispatchers.IO) {
+                    dirSizeBytes(container.appContext.cacheDir)
+                }
+                cacheSizeLabel = formatCacheSize(bytes)
+            }
+        }
+
+        fun clearAppCache() {
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val loader = SingletonImageLoader.get(container.appContext)
+                        loader.memoryCache?.clear()
+                        loader.diskCache?.clear()
+                    }
+                    runCatching {
+                        container.appContext.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                    }
+                }
+                refreshCacheSize()
+                notify("已清理图片与数据缓存")
+            }
+        }
+
         fun checkForUpdates(manual: Boolean) {
             if (manual && availableUpdate != null) {
                 showUpdateDialog = true
@@ -280,6 +327,7 @@ fun OpenWeiboRoot(
             }
             if (checkingUpdate) return
             checkingUpdate = true
+            lastUpdateCheckAt = SystemClock.elapsedRealtime()
             scope.launch {
                 try {
                     when (val result = container.updateChecker.checkForUpdate()) {
@@ -303,7 +351,23 @@ fun OpenWeiboRoot(
 
         LaunchedEffect(Unit) {
             checkForUpdates(manual = false)
+            refreshCacheSize()
             com.openweibo.app.data.WeiboEmojiRegistry.ensureRemoteCatalogLoaded()
+        }
+
+        val lifecycleOwner = LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    val elapsed = SystemClock.elapsedRealtime() - lastUpdateCheckAt
+                    if (lastUpdateCheckAt > 0L && elapsed >= UPDATE_CHECK_INTERVAL_MS) {
+                        checkForUpdates(manual = false)
+                    }
+                    refreshCacheSize()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
 
         fun closeOverlays() {
@@ -481,6 +545,7 @@ fun OpenWeiboRoot(
                 notify("这条微博暂时无法打开")
                 return
             }
+            container.historyStore.record(post)
             pushOverlay(OverlayTarget.Detail(post, tab, scrollToSection))
         }
 
@@ -693,6 +758,48 @@ fun OpenWeiboRoot(
 
                         override suspend fun searchUsers(query: String) =
                             container.api.searchUsers(currentSession, query)
+                    },
+                    LocalRichTextClickHandler provides object : RichTextClickHandler {
+                        override fun onTopicClick(topic: String) {
+                            if (topic.isNotBlank()) {
+                                pushOverlay(OverlayTarget.Search(topic))
+                            }
+                        }
+
+                        override fun onMentionClick(screenName: String) {
+                            val name = screenName.trim()
+                            if (name.isEmpty()) return
+                            val activeSession = container.sessionManager.current ?: return
+                            scope.launch {
+                                val matched = runCatching {
+                                    container.api.searchUsers(activeSession, name)
+                                }.getOrNull()?.let { list ->
+                                    list.firstOrNull { it.screenName.equals(name, ignoreCase = true) }
+                                        ?: list.firstOrNull()
+                                }
+                                if (matched != null) {
+                                    openProfile(matched)
+                                } else {
+                                    pushOverlay(OverlayTarget.Search(name))
+                                }
+                            }
+                        }
+
+                        override fun onUrlClick(url: String) {
+                            val normalized = when {
+                                url.startsWith("https://") -> url
+                                url.startsWith("http://") -> "https://" + url.removePrefix("http://")
+                                else -> return
+                            }
+                            runCatching {
+                                container.appContext.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(normalized))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }.onFailure {
+                                notify("无法打开链接")
+                            }
+                        }
                     }
                 ) {
                 val sessionKey = "${currentSession.uid}-${currentSession.cookies.hashCode()}"
@@ -714,6 +821,7 @@ fun OpenWeiboRoot(
                     },
                     onOpenFollowers = { pushOverlay(OverlayTarget.Followers) },
                     onOpenFollowing = { pushOverlay(OverlayTarget.Following) },
+                    onOpenHistory = { pushOverlay(OverlayTarget.History) },
                     feedRefreshToken = feedRefreshToken,
                     onCompose = { pushOverlay(OverlayTarget.Compose()) },
                     onOpenSearch = { pushOverlay(OverlayTarget.Search("")) },
@@ -738,7 +846,7 @@ fun OpenWeiboRoot(
                     darkTheme = darkTheme,
                     onOpenUserByUid = ::openUserByUid,
                     currentVersion = currentVersion,
-                    latestVersion = availableUpdate?.latestVersion,
+                    latestVersion = visibleUpdateVersion,
                     checkingUpdate = checkingUpdate,
                     onCheckUpdate = { checkForUpdates(manual = true) },
                     mutedCount = mutedUids.size,
@@ -746,7 +854,9 @@ fun OpenWeiboRoot(
                         container.mutedUsersStore.clearAll()
                         feedRefreshToken += 1
                         notify("已解除全部屏蔽，正在刷新时间线")
-                    }
+                    },
+                    cacheSizeLabel = cacheSizeLabel,
+                    onClearCache = ::clearAppCache
                 )
 
                 overlays.forEach { entry ->
@@ -897,6 +1007,30 @@ fun OpenWeiboRoot(
                                         notify("登录已过期，请重新登录")
                                     },
                                     mode = FollowersMode.Following
+                                )
+                            }
+
+                            OverlayTarget.History -> {
+                                HistoryScreen(
+                                    posts = historyPosts,
+                                    onClose = { popOverlay(entry.id) },
+                                    onClear = {
+                                        container.historyStore.clear()
+                                        notify("已清空浏览历史")
+                                    },
+                                    onOpenImages = ::openViewer,
+                                    onSaveImages = ::performSave,
+                                    onOpenComments = { post ->
+                                        openPost(post, DetailTab.Comments, scrollToSection = true)
+                                    },
+                                    onOpenReposts = { post ->
+                                        openPost(post, DetailTab.Reposts, scrollToSection = true)
+                                    },
+                                    onOpenVideo = ::openVideo,
+                                    onOpenUser = ::openProfile,
+                                    currentUid = currentSession.uid,
+                                    onManagePost = { manageTarget = it },
+                                    onSnackbar = { notify(it) }
                                 )
                             }
 
@@ -1246,8 +1380,19 @@ fun OpenWeiboRoot(
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { showUpdateDialog = false }) {
-                            Text("暂不更新")
+                        Row {
+                            TextButton(
+                                onClick = {
+                                    container.settingsStore.setIgnoredUpdateVersion(update.latestVersion)
+                                    showUpdateDialog = false
+                                    notify("已忽略 v${update.latestVersion} 提醒")
+                                }
+                            ) {
+                                Text("忽略此版本")
+                            }
+                            TextButton(onClick = { showUpdateDialog = false }) {
+                                Text("暂不更新")
+                            }
                         }
                     }
                 )
@@ -1294,6 +1439,7 @@ private fun MainScaffold(
     onOpenHotItem: (HotItem) -> Unit,
     onOpenFollowers: () -> Unit,
     onOpenFollowing: () -> Unit,
+    onOpenHistory: () -> Unit,
     feedRefreshToken: Int,
     onCompose: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -1312,7 +1458,9 @@ private fun MainScaffold(
     checkingUpdate: Boolean,
     onCheckUpdate: () -> Unit,
     mutedCount: Int,
-    onClearMuted: () -> Unit
+    onClearMuted: () -> Unit,
+    cacheSizeLabel: String,
+    onClearCache: () -> Unit
 ) {
     val colors = AppTheme.colors
     val hasUpdate = !latestVersion.isNullOrBlank()
@@ -1415,6 +1563,10 @@ private fun MainScaffold(
                 onOpenHot = {
                     drawerScope.launch { drawerState.close() }
                     tab = MainTab.Hot
+                },
+                onOpenHistory = {
+                    drawerScope.launch { drawerState.close() }
+                    onOpenHistory()
                 },
                 onCheckUpdate = {
                     drawerScope.launch { drawerState.close() }
@@ -1525,6 +1677,8 @@ private fun MainScaffold(
                         onCheckUpdate = onCheckUpdate,
                         mutedCount = mutedCount,
                         onClearMuted = onClearMuted,
+                        cacheSizeLabel = cacheSizeLabel,
+                        onClearCache = onClearCache,
                         onThemeModeChange = onThemeModeChange,
                         onOpenProfile = { onOpenUser(session.toWeiboUser()) },
                         onOpenFollowers = onOpenFollowers,
@@ -1574,6 +1728,7 @@ private fun ShareDrawerContent(
     onOpenFollowers: () -> Unit,
     onOpenMessages: () -> Unit,
     onOpenHot: () -> Unit,
+    onOpenHistory: () -> Unit,
     onCheckUpdate: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -1658,6 +1813,11 @@ private fun ShareDrawerContent(
                 icon = Icons.Outlined.Whatshot,
                 label = "热门搜索",
                 onClick = onOpenHot
+            )
+            ShareDrawerRow(
+                icon = Icons.Outlined.History,
+                label = "浏览历史",
+                onClick = onOpenHistory
             )
             Spacer(Modifier.height(6.dp))
             Hairline(color = colors.borderSoft)
@@ -1957,6 +2117,26 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+private fun dirSizeBytes(file: File?): Long {
+    if (file == null || !file.exists()) return 0L
+    if (file.isFile) return file.length()
+    var sum = 0L
+    file.listFiles()?.forEach { child ->
+        sum += dirSizeBytes(child)
+    }
+    return sum
+}
+
+private fun formatCacheSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 KB"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(Locale.US, "%.0f KB", kb.coerceAtLeast(1.0))
+    val mb = kb / 1024.0
+    if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb)
+    val gb = mb / 1024.0
+    return String.format(Locale.US, "%.2f GB", gb)
 }
 
 private fun resolveSharedMedia(context: Context, uris: List<Uri>): List<MediaFile> {
