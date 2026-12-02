@@ -4,18 +4,20 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Soft depth shadow beneath the W monogram -->
+    <!-- Back-left upward ribbon (vivid purple) -->
     <path
-        android:pathData="M30.5,41.7 L40.8,70.7 L54.0,46.4 L67.2,70.7 L77.5,41.7"
-        android:strokeColor="#337A0016"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="9.6" />
-    <!-- Bold rounded geometric white W -->
+        android:fillColor="#FF7B3FF2"
+        android:pathData="M36.5,72 L47.5,36 L60.5,36 L49.5,72 Z" />
+    <!-- Back-right upward ribbon (royal cobalt blue) -->
     <path
-        android:pathData="M30.5,39.5 L40.8,68.5 L54.0,44.2 L67.2,68.5 L77.5,39.5"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="9.4" />
+        android:fillColor="#FF004CE6"
+        android:pathData="M58.5,72 L69.5,36 L82.5,36 L71.5,72 Z" />
+    <!-- Front-left downward ribbon (light lavender purple) -->
+    <path
+        android:fillColor="#FFC3A6FF"
+        android:pathData="M25.5,36 L38.5,36 L49.5,72 L36.5,72 Z" />
+    <!-- Front-right downward ribbon (bright sky blue) -->
+    <path
+        android:fillColor="#FF0095F6"
+        android:pathData="M47.5,36 L60.5,36 L71.5,72 L58.5,72 Z" />
 </vector>
