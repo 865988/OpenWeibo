@@ -14,6 +14,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Version, Test & Release APKs
@@ -22,7 +26,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 2
 
@@ -65,13 +69,13 @@ jobs:
           echo "Using version: v${NEXT} (auto-bumped: ${BUMPED})"
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Make gradlew executable
         run: chmod +x gradlew
@@ -110,14 +114,14 @@ jobs:
           ls -lh dist/
 
       - name: Upload Release APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: OpenWeibo-v${{ steps.ver.outputs.version }}
           path: dist/OpenWeibo-v${{ steps.ver.outputs.version }}.apk
           if-no-files-found: error
 
       - name: Upload Debug APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: OpenWeibo-v${{ steps.ver.outputs.version }}-debug
           path: dist/OpenWeibo-v${{ steps.ver.outputs.version }}-debug.apk
@@ -131,14 +135,21 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add version.properties
           git commit -m "chore(release): bump version to v${VERSION} [skip ci]"
+          git pull --rebase origin main
           git push origin HEAD:main
 
       - name: Publish GitHub Release
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.ver.outputs.version }}
-          name: OpenWeibo v${{ steps.ver.outputs.version }}
-          generate_release_notes: true
-          files: |
-            dist/OpenWeibo-v${{ steps.ver.outputs.version }}.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          TAG="v${VERSION}"
+          APK="dist/OpenWeibo-v${VERSION}.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --title "OpenWeibo ${TAG}" \
+              --generate-notes
+          fi
