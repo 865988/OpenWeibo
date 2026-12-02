@@ -197,12 +197,16 @@ fun FeedScreen(
     }
 
     var activeRefreshNotice by remember { mutableStateOf<String?>(null) }
+    var refreshNoticeToken by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(state.newPostNotice) {
         val notice = state.newPostNotice ?: return@LaunchedEffect
         activeRefreshNotice = notice
+        refreshNoticeToken += 1
         viewModel.consumeNewPostNotice()
-        kotlinx.coroutines.delay(2200)
-        if (activeRefreshNotice == notice) {
+    }
+    LaunchedEffect(refreshNoticeToken) {
+        if (activeRefreshNotice != null) {
+            kotlinx.coroutines.delay(2000)
             activeRefreshNotice = null
         }
     }
