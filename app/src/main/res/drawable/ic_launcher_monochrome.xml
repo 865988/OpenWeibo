@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer & inner broadcast signal arcs -->
+    <path
+        android:pathData="M60,33 A15,15 0 0,1 75,48"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.6" />
+    <path
+        android:pathData="M60,39.5 A8.5,8.5 0 0,1 68.5,48"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.6" />
+    <!-- Rounded bubble with evenOdd cutouts for the two feed bars -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M47,46 L55,46 A14,14 0 0,1 69,60 L69,60 A14,14 0 0,1 55,74 L37,74 A4,4 0 0,1 33,70 L33,60 A14,14 0 0,1 47,46 Z M42.5,54.6 L58.5,54.6 A1.9,1.9 0 0,1 58.5,58.4 L42.5,58.4 A1.9,1.9 0 0,1 42.5,54.6 Z M42.5,62.1 L52,62.1 A1.9,1.9 0 0,1 52,65.9 L42.5,65.9 A1.9,1.9 0 0,1 42.5,62.1 Z" />
+</vector>
