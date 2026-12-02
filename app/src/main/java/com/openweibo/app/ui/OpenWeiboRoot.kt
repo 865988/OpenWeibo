@@ -1799,7 +1799,7 @@ private fun MainBottomBar(
                         Icon(
                             imageVector = tab.icon,
                             contentDescription = tab.label,
-                            tint = if (active) colors.accent else colors.textFaint,
+                            tint = if (active) colors.accent else colors.accent.copy(alpha = 0.45f),
                             modifier = Modifier.size(24.dp)
                         )
                         if (hasUpdate && tab == MainTab.Account) {
