@@ -40,15 +40,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -198,10 +200,10 @@ private data class OverlayEntry(
 )
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
-    Timeline("时间线", Icons.Outlined.Timeline),
-    Hot("热搜", Icons.Outlined.Whatshot),
-    Chat("消息", Icons.Outlined.MailOutline),
-    Account("我的", Icons.Outlined.PersonOutline)
+    Timeline("时间线", Icons.Filled.Timeline),
+    Chat("消息", Icons.Filled.Email),
+    Hot("热搜", Icons.Filled.LocalFireDepartment),
+    Account("我的", Icons.Filled.Person)
 }
 
 @Composable
