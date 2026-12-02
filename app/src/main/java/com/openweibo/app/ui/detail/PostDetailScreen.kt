@@ -131,7 +131,9 @@ fun PostDetailScreen(
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
     var showRepostMenu by remember { mutableStateOf(false) }
     var commentMenuTarget by remember { mutableStateOf<WeiboComment?>(null) }
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (scrollToSection) 1 else 0
+    )
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -714,13 +716,26 @@ private fun LazyListScope.commentItems(
     when {
         state.loading && items.isEmpty() -> {
             item(key = "comments-loading", contentType = "state") {
-                LoadingPanel("正在加载评论")
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillParentMaxHeight(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    LoadingPanel("正在加载评论")
+                }
             }
         }
 
         state.error != null && items.isEmpty() -> {
             item(key = "comments-error", contentType = "state") {
-                Box(Modifier.padding(16.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillParentMaxHeight()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
                     EmptyState(
                         icon = Icons.Outlined.CloudOff,
                         title = "评论暂时不可用",
@@ -734,7 +749,13 @@ private fun LazyListScope.commentItems(
 
         items.isEmpty() -> {
             item(key = "comments-empty", contentType = "state") {
-                Box(Modifier.padding(16.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillParentMaxHeight()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
                     EmptyState(
                         icon = Icons.Outlined.ChatBubbleOutline,
                         title = "还没有评论",
@@ -768,13 +789,21 @@ private fun LazyListScope.commentItems(
 
     if (items.isNotEmpty()) {
         item(key = "comments-footer", contentType = "footer") {
-            DetailFooter(
-                loadingMore = state.loadingMore,
-                loadMoreError = state.loadMoreError,
-                endReached = state.endReached,
-                endLabel = "已显示全部评论",
-                onLoadMore = onLoadMore
-            )
+            Column(
+                modifier = if (items.size <= 5) {
+                    Modifier.fillMaxWidth().fillParentMaxHeight(0.72f)
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+            ) {
+                DetailFooter(
+                    loadingMore = state.loadingMore,
+                    loadMoreError = state.loadMoreError,
+                    endReached = state.endReached,
+                    endLabel = "已显示全部评论",
+                    onLoadMore = onLoadMore
+                )
+            }
         }
     }
 }
@@ -788,13 +817,26 @@ private fun LazyListScope.repostItems(
     when {
         state.loading && state.items.isEmpty() -> {
             item(key = "reposts-loading", contentType = "state") {
-                LoadingPanel("正在加载转发")
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillParentMaxHeight(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    LoadingPanel("正在加载转发")
+                }
             }
         }
 
         state.error != null && state.items.isEmpty() -> {
             item(key = "reposts-error", contentType = "state") {
-                Box(Modifier.padding(16.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillParentMaxHeight()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
                     EmptyState(
                         icon = Icons.Outlined.CloudOff,
                         title = "转发列表暂时不可用",
@@ -808,7 +850,13 @@ private fun LazyListScope.repostItems(
 
         state.items.isEmpty() -> {
             item(key = "reposts-empty", contentType = "state") {
-                Box(Modifier.padding(16.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillParentMaxHeight()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
                     EmptyState(
                         icon = Icons.Outlined.Repeat,
                         title = "还没有人转发",
@@ -835,13 +883,21 @@ private fun LazyListScope.repostItems(
 
     if (state.items.isNotEmpty()) {
         item(key = "reposts-footer", contentType = "footer") {
-            DetailFooter(
-                loadingMore = state.loadingMore,
-                loadMoreError = state.loadMoreError,
-                endReached = state.endReached,
-                endLabel = "已显示全部转发",
-                onLoadMore = onLoadMore
-            )
+            Column(
+                modifier = if (state.items.size <= 5) {
+                    Modifier.fillMaxWidth().fillParentMaxHeight(0.72f)
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+            ) {
+                DetailFooter(
+                    loadingMore = state.loadingMore,
+                    loadMoreError = state.loadMoreError,
+                    endReached = state.endReached,
+                    endLabel = "已显示全部转发",
+                    onLoadMore = onLoadMore
+                )
+            }
         }
     }
 }
