@@ -62,6 +62,7 @@ fun AccountScreen(
     session: Session,
     themeMode: ThemeMode,
     currentVersion: String,
+    latestVersion: String? = null,
     checkingUpdate: Boolean,
     onCheckUpdate: () -> Unit,
     mutedCount: Int = 0,
@@ -296,11 +297,33 @@ fun AccountScreen(
                     Hairline()
                     SettingRow(
                         title = "检查更新",
-                        subtitle = if (checkingUpdate) "正在连接 GitHub Releases…" else "从 GitHub Releases 检查最新版本并跳转浏览器下载",
+                        subtitle = when {
+                            checkingUpdate -> "正在连接 GitHub Releases…"
+                            !latestVersion.isNullOrBlank() -> "发现新版本 v$latestVersion，点击查看更新说明并下载"
+                            else -> "从 GitHub Releases 检查最新版本并跳转浏览器下载"
+                        },
                         onClick = if (checkingUpdate) null else onCheckUpdate,
                         trailing = {
                             if (checkingUpdate) {
                                 ValueTag("检查中…")
+                            } else if (!latestVersion.isNullOrBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.danger)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    ValueTag("v$latestVersion")
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(
+                                        Icons.Outlined.ChevronRight,
+                                        contentDescription = null,
+                                        tint = colors.textFaint,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             } else {
                                 Icon(
                                     Icons.Outlined.ChevronRight,

@@ -120,6 +120,7 @@ fun FeedScreen(
     onOpenSearch: () -> Unit,
     onOpenDrawer: () -> Unit = {},
     onOpenMyPosts: () -> Unit = {},
+    hasUpdate: Boolean = false,
     bottomBarVisible: Boolean = true,
     onBottomBarVisibilityChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
@@ -212,15 +213,27 @@ fun FeedScreen(
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconAction(
-                    icon = Icons.Outlined.Menu,
-                    contentDescription = "打开菜单",
-                    onClick = {
-                        showGroupDropdown = false
-                        onOpenDrawer()
-                    },
-                    tint = AppTheme.colors.text
-                )
+                Box {
+                    IconAction(
+                        icon = Icons.Outlined.Menu,
+                        contentDescription = "打开菜单",
+                        onClick = {
+                            showGroupDropdown = false
+                            onOpenDrawer()
+                        },
+                        tint = AppTheme.colors.text
+                    )
+                    if (hasUpdate) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 7.dp, end = 7.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(AppTheme.colors.danger)
+                        )
+                    }
+                }
                 Spacer(Modifier.width(4.dp))
                 Row(
                     modifier = Modifier

@@ -257,6 +257,7 @@ fun OpenWeiboRoot(
         var outerRepostAlsoComment by rememberSaveable { mutableStateOf(false) }
         var outerRepostSubmitting by remember { mutableStateOf(false) }
         var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+        var showUpdateDialog by remember { mutableStateOf(false) }
         var checkingUpdate by remember { mutableStateOf(false) }
         val currentVersion = remember { container.updateChecker.currentVersionName() }
         val mutedUids by container.mutedUsersStore.mutedUids.collectAsStateWithLifecycle()
@@ -273,13 +274,21 @@ fun OpenWeiboRoot(
         }
 
         fun checkForUpdates(manual: Boolean) {
+            if (manual && availableUpdate != null) {
+                showUpdateDialog = true
+                return
+            }
             if (checkingUpdate) return
             checkingUpdate = true
             scope.launch {
                 try {
                     when (val result = container.updateChecker.checkForUpdate()) {
-                        is UpdateCheckResult.Available -> availableUpdate = result.update
+                        is UpdateCheckResult.Available -> {
+                            availableUpdate = result.update
+                            if (manual) showUpdateDialog = true
+                        }
                         is UpdateCheckResult.UpToDate -> {
+                            availableUpdate = null
                             if (manual) notify("当前已是最新版本 v${result.currentVersion}")
                         }
                         is UpdateCheckResult.Failed -> {
@@ -722,6 +731,7 @@ fun OpenWeiboRoot(
                     darkTheme = darkTheme,
                     onOpenUserByUid = ::openUserByUid,
                     currentVersion = currentVersion,
+                    latestVersion = availableUpdate?.latestVersion,
                     checkingUpdate = checkingUpdate,
                     onCheckUpdate = { checkForUpdates(manual = true) },
                     mutedCount = mutedUids.size,
@@ -1188,9 +1198,10 @@ fun OpenWeiboRoot(
                 )
             }
 
-            availableUpdate?.let { update ->
+            val dialogUpdate = if (showUpdateDialog) availableUpdate else null
+            dialogUpdate?.let { update ->
                 AlertDialog(
-                    onDismissRequest = { availableUpdate = null },
+                    onDismissRequest = { showUpdateDialog = false },
                     title = {
                         Text(
                             text = "发现新版本 v${update.latestVersion}",
@@ -1218,7 +1229,7 @@ fun OpenWeiboRoot(
                     confirmButton = {
                         TextButton(
                             onClick = {
-                                availableUpdate = null
+                                showUpdateDialog = false
                                 if (!container.updateChecker.openDownloadInBrowser(update.downloadUrl)) {
                                     notify("无法打开浏览器，请手动访问 GitHub Releases 下载")
                                 }
@@ -1228,7 +1239,7 @@ fun OpenWeiboRoot(
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { availableUpdate = null }) {
+                        TextButton(onClick = { showUpdateDialog = false }) {
                             Text("暂不更新")
                         }
                     }
@@ -1290,12 +1301,14 @@ private fun MainScaffold(
     darkTheme: Boolean,
     onOpenUserByUid: (String) -> Unit,
     currentVersion: String,
+    latestVersion: String?,
     checkingUpdate: Boolean,
     onCheckUpdate: () -> Unit,
     mutedCount: Int,
     onClearMuted: () -> Unit
 ) {
     val colors = AppTheme.colors
+    val hasUpdate = !latestVersion.isNullOrBlank()
     var tab by rememberSaveable { mutableStateOf(MainTab.Timeline) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
@@ -1371,6 +1384,7 @@ private fun MainScaffold(
             ShareDrawerContent(
                 session = session,
                 darkTheme = darkTheme,
+                latestVersion = latestVersion,
                 onToggleDarkTheme = { enabled ->
                     onThemeModeChange(if (enabled) ThemeMode.Dark else ThemeMode.Light)
                 },
@@ -1443,6 +1457,7 @@ private fun MainScaffold(
                             drawerScope.launch { drawerState.open() }
                         },
                         onOpenMyPosts = { onOpenUser(session.toWeiboUser()) },
+                        hasUpdate = hasUpdate,
                         bottomBarVisible = bottomBarVisible,
                         onBottomBarVisibilityChange = { bottomBarVisible = it }
                     )
@@ -1496,6 +1511,7 @@ private fun MainScaffold(
                         session = session,
                         themeMode = themeMode,
                         currentVersion = currentVersion,
+                        latestVersion = latestVersion,
                         checkingUpdate = checkingUpdate,
                         onCheckUpdate = onCheckUpdate,
                         mutedCount = mutedCount,
@@ -1523,6 +1539,7 @@ private fun MainScaffold(
             ) {
                 MainBottomBar(
                     selected = tab,
+                    hasUpdate = hasUpdate,
                     onSelect = { tab = it },
                     onTimelineDoubleTap = { feedViewModel.refresh() }
                 )
@@ -1536,6 +1553,7 @@ private fun MainScaffold(
 private fun ShareDrawerContent(
     session: Session,
     darkTheme: Boolean,
+    latestVersion: String?,
     onToggleDarkTheme: (Boolean) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenFollowing: () -> Unit,
@@ -1657,11 +1675,42 @@ private fun ShareDrawerContent(
                 )
             }
 
-            ShareDrawerRow(
-                icon = Icons.Outlined.SystemUpdate,
-                label = "检查更新",
-                onClick = onCheckUpdate
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onCheckUpdate)
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.SystemUpdate,
+                    contentDescription = "检查更新",
+                    tint = colors.textDim,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(22.dp))
+                Text(
+                    text = "检查更新",
+                    color = colors.text,
+                    fontSize = 15.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!latestVersion.isNullOrBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(colors.danger)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "v$latestVersion",
+                        color = colors.danger,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
             ShareDrawerRow(
                 icon = Icons.Outlined.Settings,
                 label = "账号与设置",
@@ -1704,6 +1753,7 @@ private fun ShareDrawerRow(
 @Composable
 private fun MainBottomBar(
     selected: MainTab,
+    hasUpdate: Boolean,
     onSelect: (MainTab) -> Unit,
     onTimelineDoubleTap: () -> Unit
 ) {
@@ -1746,12 +1796,23 @@ private fun MainBottomBar(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label,
-                        tint = if (active) colors.accent else colors.textFaint,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    Box {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (active) colors.accent else colors.textFaint,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        if (hasUpdate && tab == MainTab.Account) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.danger)
+                            )
+                        }
+                    }
                 }
             }
         }
