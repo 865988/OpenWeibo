@@ -1,5 +1,17 @@
 package com.openweibo.app.ui.detail
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.text.Editable
+import android.text.InputFilter
+import android.text.Spanned
+import android.text.TextWatcher
+import android.text.style.ImageSpan
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,7 +38,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.outlined.Send
@@ -43,32 +54,40 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import com.openweibo.app.data.WeiboEmojiRegistry
 import com.openweibo.app.ui.components.Hairline
 import com.openweibo.app.ui.theme.AppTheme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private val EMOJI_SPAN_REGEX = Regex("\\[[^\\[\\]\\n]{1,14}\\]")
 
 /**
  * Share-style centered repost menu dialog shown when tapping the repost icon.
@@ -126,7 +145,8 @@ private fun ShareDialogActionRow(
 
 /**
  * Share-style bottom sheet composer for writing a comment, reply, or repost.
- * Includes a real 8-column Weibo emoji image grid and soft translucent scrim.
+ * Uses a native EditText with ImageSpan so selected Weibo emojis render as inline
+ * graphics inside the input field while advancing the cursor naturally.
  */
 @Composable
 fun ShareComposerSheet(
@@ -143,32 +163,143 @@ fun ShareComposerSheet(
     onSubmit: () -> Unit
 ) {
     val colors = AppTheme.colors
-    val focusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val emojiCatalog by WeiboEmojiRegistry.catalog.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
     var showEmojiPanel by remember { mutableStateOf(false) }
+    var editTextRef by remember { mutableStateOf<EditText?>(null) }
+    val bitmapCache = remember { mutableStateMapOf<String, Bitmap>() }
+    var bitmapVersion by remember { mutableIntStateOf(0) }
+    val loadingPhrases = remember { mutableSetOf<String>() }
     val canSend = !submitting && (allowEmptySubmit || value.isNotBlank())
+
+    fun requestEmojiBitmap(phrase: String, url: String) {
+        if (bitmapCache.containsKey(phrase) || !loadingPhrases.add(phrase)) return
+        scope.launch {
+            try {
+                val loader = SingletonImageLoader.get(context)
+                val request = ImageRequest.Builder(context)
+                    .data(url)
+                    .allowHardware(false)
+                    .build()
+                val result = loader.execute(request)
+                if (result is SuccessResult) {
+                    val bmp = result.image.toBitmap()
+                    bitmapCache[phrase] = bmp
+                    bitmapVersion += 1
+                }
+            } finally {
+                loadingPhrases.remove(phrase)
+            }
+        }
+    }
+
+    fun applyEmojiSpans(editText: EditText, editable: Editable) {
+        val existing = editable.getSpans(0, editable.length, ImageSpan::class.java)
+        existing.forEach { editable.removeSpan(it) }
+        val iconPx = (editText.textSize * 1.32f).toInt().coerceAtLeast(24)
+        EMOJI_SPAN_REGEX.findAll(editable.toString()).forEach { match ->
+            val phrase = match.value
+            val url = WeiboEmojiRegistry.urlFor(phrase) ?: return@forEach
+            val bmp = bitmapCache[phrase]
+            if (bmp != null) {
+                val drawable = BitmapDrawable(editText.resources, bmp).apply {
+                    setBounds(0, 0, iconPx, iconPx)
+                }
+                editable.setSpan(
+                    ImageSpan(drawable, ImageSpan.ALIGN_BOTTOM),
+                    match.range.first,
+                    match.range.last + 1,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            } else {
+                requestEmojiBitmap(phrase, url)
+            }
+        }
+    }
+
+    fun hideKeyboard(editText: EditText?) {
+        val target = editText ?: return
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(target.windowToken, 0)
+    }
+
+    fun showKeyboard(editText: EditText?) {
+        val target = editText ?: return
+        target.showSoftInputOnFocus = true
+        target.requestFocus()
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    fun insertAtCursor(token: String, cursorOffsetFromEnd: Int = 0) {
+        val et = editTextRef
+        if (et == null) {
+            if (value.length + token.length <= 140) onValueChange(value + token)
+            return
+        }
+        val editable = et.editableText ?: return
+        val start = et.selectionStart.coerceIn(0, editable.length)
+        val end = et.selectionEnd.coerceIn(0, editable.length)
+        val lo = minOf(start, end)
+        val hi = maxOf(start, end)
+        if (editable.length - (hi - lo) + token.length > 140) return
+        editable.replace(lo, hi, token)
+        val targetCursor = (lo + token.length - cursorOffsetFromEnd).coerceIn(0, editable.length)
+        et.setSelection(targetCursor)
+        applyEmojiSpans(et, editable)
+    }
+
+    fun deleteAtCursor() {
+        val et = editTextRef
+        if (et == null) {
+            if (value.isNotEmpty()) onValueChange(value.dropLast(1))
+            return
+        }
+        val editable = et.editableText ?: return
+        val start = et.selectionStart.coerceIn(0, editable.length)
+        val end = et.selectionEnd.coerceIn(0, editable.length)
+        if (start != end) {
+            editable.delete(minOf(start, end), maxOf(start, end))
+            et.setSelection(minOf(start, end))
+            applyEmojiSpans(et, editable)
+            return
+        }
+        if (start <= 0) return
+        val before = editable.subSequence(0, start).toString()
+        val deleteFrom = if (before.endsWith("]")) {
+            val openIdx = before.lastIndexOf('[')
+            if (openIdx >= 0 && start - openIdx <= 16) openIdx else start - 1
+        } else {
+            start - 1
+        }
+        editable.delete(deleteFrom, start)
+        et.setSelection(deleteFrom.coerceIn(0, editable.length))
+        applyEmojiSpans(et, editable)
+    }
 
     LaunchedEffect(Unit) {
         WeiboEmojiRegistry.ensureRemoteCatalogLoaded()
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(editTextRef) {
+        val et = editTextRef ?: return@LaunchedEffect
         delay(80)
-        runCatching { focusRequester.requestFocus() }
+        if (!showEmojiPanel) {
+            showKeyboard(et)
+        }
     }
 
-    fun deleteLastToken() {
-        if (value.isEmpty()) return
-        if (value.endsWith("]")) {
-            val openIdx = value.lastIndexOf('[')
-            if (openIdx >= 0 && value.length - openIdx <= 16) {
-                onValueChange(value.substring(0, openIdx))
-                return
-            }
+    LaunchedEffect(bitmapVersion, editTextRef) {
+        val et = editTextRef ?: return@LaunchedEffect
+        val editable = et.editableText ?: return@LaunchedEffect
+        if (editable.isNotEmpty()) {
+            val selStart = et.selectionStart.coerceIn(0, editable.length)
+            val selEnd = et.selectionEnd.coerceIn(0, editable.length)
+            applyEmojiSpans(et, editable)
+            et.setSelection(selStart, selEnd)
         }
-        onValueChange(value.dropLast(1))
     }
 
     Dialog(
@@ -186,7 +317,10 @@ fun ShareComposerSheet(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) {
-                    if (!submitting) onDismiss()
+                    if (!submitting) {
+                        hideKeyboard(editTextRef)
+                        onDismiss()
+                    }
                 },
             contentAlignment = Alignment.BottomCenter
         ) {
@@ -194,7 +328,7 @@ fun ShareComposerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 600.dp)
-                    .imePadding()
+                    .then(if (showEmojiPanel) Modifier else Modifier.imePadding())
                     .navigationBarsPadding()
                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                     .background(colors.surface)
@@ -238,35 +372,71 @@ fun ShareComposerSheet(
 
                 Hairline(color = colors.borderSoft)
 
-                BasicTextField(
-                    value = value,
-                    onValueChange = { onValueChange(it.take(140)) },
+                val textColorArgb = colors.text.toArgb()
+                val hintColorArgb = colors.textFaint.toArgb()
+
+                AndroidView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(
                             min = if (expanded) 170.dp else 96.dp,
                             max = if (expanded) 260.dp else 150.dp
                         )
-                        .focusRequester(focusRequester)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
-                    textStyle = TextStyle(
-                        color = colors.text,
-                        fontSize = 15.sp,
-                        lineHeight = 22.sp,
-                        fontFamily = FontFamily.Default
-                    ),
-                    cursorBrush = SolidColor(colors.accent),
-                    decorationBox = { innerTextField ->
-                        Box {
-                            if (value.isEmpty()) {
-                                Text(
-                                    text = placeholder,
-                                    color = colors.textFaint,
-                                    fontSize = 15.sp,
-                                    lineHeight = 22.sp
-                                )
+                    factory = { ctx ->
+                        EditText(ctx).apply {
+                            background = null
+                            gravity = Gravity.TOP or Gravity.START
+                            setPadding(0, 0, 0, 0)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                            setLineSpacing(6f, 1f)
+                            setTextColor(textColorArgb)
+                            setHintTextColor(hintColorArgb)
+                            hint = placeholder
+                            filters = arrayOf(InputFilter.LengthFilter(140))
+                            isFocusable = true
+                            isFocusableInTouchMode = true
+                            setText(value)
+                            setSelection(value.length)
+                            applyEmojiSpans(this, editableText)
+
+                            var updating = false
+                            addTextChangedListener(object : TextWatcher {
+                                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                                override fun afterTextChanged(s: Editable?) {
+                                    if (updating || s == null) return
+                                    updating = true
+                                    try {
+                                        applyEmojiSpans(this@apply, s)
+                                        val current = s.toString()
+                                        if (current != value) {
+                                            onValueChange(current)
+                                        }
+                                    } finally {
+                                        updating = false
+                                    }
+                                }
+                            })
+
+                            setOnClickListener {
+                                if (showEmojiPanel) {
+                                    showEmojiPanel = false
+                                    showKeyboard(this)
+                                }
                             }
-                            innerTextField()
+                            editTextRef = this
+                        }
+                    },
+                    update = { et ->
+                        et.setTextColor(textColorArgb)
+                        et.setHintTextColor(hintColorArgb)
+                        et.hint = placeholder
+                        et.showSoftInputOnFocus = !showEmojiPanel
+                        if (et.text.toString() != value) {
+                            et.setText(value)
+                            et.setSelection(value.length)
+                            applyEmojiSpans(et, et.editableText)
                         }
                     }
                 )
@@ -332,17 +502,13 @@ fun ShareComposerSheet(
                         icon = Icons.Outlined.AlternateEmail,
                         contentDescription = "提及用户",
                         tint = colors.textDim,
-                        onClick = {
-                            if (value.length < 140) onValueChange("$value@")
-                        }
+                        onClick = { insertAtCursor("@") }
                     )
                     SheetToolbarIcon(
                         icon = Icons.Outlined.Tag,
                         contentDescription = "插入话题",
                         tint = colors.textDim,
-                        onClick = {
-                            if (value.length + 2 <= 140) onValueChange("$value##")
-                        }
+                        onClick = { insertAtCursor("##", cursorOffsetFromEnd = 1) }
                     )
                     SheetToolbarIcon(
                         icon = if (showEmojiPanel) {
@@ -356,10 +522,10 @@ fun ShareComposerSheet(
                             val next = !showEmojiPanel
                             showEmojiPanel = next
                             if (next) {
-                                keyboardController?.hide()
+                                editTextRef?.showSoftInputOnFocus = false
+                                hideKeyboard(editTextRef)
                             } else {
-                                runCatching { focusRequester.requestFocus() }
-                                keyboardController?.show()
+                                showKeyboard(editTextRef)
                             }
                         }
                     )
@@ -369,7 +535,10 @@ fun ShareComposerSheet(
                             .size(40.dp)
                             .clip(CircleShape)
                             .then(
-                                if (canSend) Modifier.clickable(onClick = onSubmit) else Modifier
+                                if (canSend) Modifier.clickable {
+                                    hideKeyboard(editTextRef)
+                                    onSubmit()
+                                } else Modifier
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -401,7 +570,7 @@ fun ShareComposerSheet(
                             columns = GridCells.Fixed(8),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(220.dp),
+                                .height(250.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -415,9 +584,8 @@ fun ShareComposerSheet(
                                         .size(38.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable {
-                                            if (value.length + emoji.phrase.length <= 140) {
-                                                onValueChange(value + emoji.phrase)
-                                            }
+                                            requestEmojiBitmap(emoji.phrase, emoji.url)
+                                            insertAtCursor(emoji.phrase)
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -449,7 +617,7 @@ fun ShareComposerSheet(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(colors.surface)
-                                    .clickable { deleteLastToken() }
+                                    .clickable { deleteAtCursor() }
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center
                             ) {

@@ -65,7 +65,6 @@ object WeiboEmojiRegistry {
         WeiboEmoji("[亲亲]", "$CDN/2c/2018new_qinqin_org.png"),
         WeiboEmoji("[怒骂]", "$CDN/87/2018new_zhouma_org.png"),
         WeiboEmoji("[太开心]", "$CDN/1e/2018new_taikaixin_org.png"),
-        WeiboEmoji("[懒得理你]", "$CDN/d6/2018new_landelini_org.png"),
         WeiboEmoji("[嘘]", "$CDN/b0/2018new_xu_org.png"),
         WeiboEmoji("[委屈]", "$CDN/a5/2018new_weiqu_org.png"),
         WeiboEmoji("[吐]", "$CDN/08/2018new_tu_org.png"),
