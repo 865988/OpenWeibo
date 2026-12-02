@@ -22,11 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.BrokenImage
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -42,8 +45,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -68,6 +74,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+private val POST_HIGHLIGHT_REGEX = Regex("(#[^#\\n]{1,40}#)|(@[\\u4E00-\\u9FA5A-Za-z0-9_-]{1,30})")
+
 @Composable
 fun PostCard(
     post: WeiboPost,
@@ -84,35 +92,36 @@ fun PostCard(
     modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
-    val shape = RoundedCornerShape(15.dp)
+    val shape = RoundedCornerShape(16.dp)
     val allImages = remember(post) { post.allImages }
     val canManage = currentUid.isNotBlank() && sameUid(post.user.id, currentUid)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .appPanel(shape = shape)
+            .clip(shape)
+            .background(colors.surface)
             .clickable { onOpenComments(post) }
-            .padding(horizontal = 13.dp, vertical = 11.dp)
+            .padding(start = 15.dp, end = 15.dp, top = 14.dp, bottom = 6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Avatar(
                 url = post.user.avatarUrl,
                 name = post.user.screenName,
-                size = 33.dp,
+                size = 40.dp,
                 modifier = Modifier
                     .clip(CircleShape)
                     .clickable { onOpenUser(post.user) }
             )
-            Spacer(Modifier.width(9.dp))
+            Spacer(Modifier.width(11.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = post.user.screenName,
                         color = colors.text,
-                        fontSize = 14.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -126,26 +135,28 @@ fun PostCard(
                             imageVector = Icons.Filled.CheckCircle,
                             contentDescription = "已认证",
                             tint = colors.highlight,
-                            modifier = Modifier.size(12.5.dp)
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    MonoLabel(TimeUtils.relativeTime(post.createdAtMillis), size = 9)
+                    Text(
+                        text = TimeUtils.relativeTime(post.createdAtMillis),
+                        color = colors.textFaint,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1
+                    )
                     if (post.source.isNotBlank()) {
                         Text(
-                            text = "  ·  ",
-                            style = monoStyle(9),
-                            color = colors.textFaint
-                        )
-                        Text(
-                            text = post.source,
-                            style = monoStyle(9),
+                            text = "  来自 ${post.source}",
                             color = colors.textFaint,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 150.dp)
+                            modifier = Modifier.widthIn(max = 180.dp)
                         )
                     }
                 }
@@ -154,8 +165,8 @@ fun PostCard(
                 Spacer(Modifier.width(4.dp))
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(32.dp)
+                        .clip(CircleShape)
                         .clickable { onManagePost(post) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -163,14 +174,14 @@ fun PostCard(
                         imageVector = Icons.Outlined.MoreHoriz,
                         contentDescription = "管理微博",
                         tint = colors.textFaint,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
         }
 
         if (post.text.isNotBlank()) {
-            Spacer(Modifier.height(9.dp))
+            Spacer(Modifier.height(10.dp))
             ExpandablePostText(
                 text = post.text,
                 isLongText = post.isLongText,
@@ -185,7 +196,7 @@ fun PostCard(
         }
 
         if (post.images.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(11.dp))
             ImageGrid(
                 images = post.images,
                 onOpen = { index ->
@@ -193,7 +204,7 @@ fun PostCard(
                 }
             )
         } else if (post.video != null) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(11.dp))
             VideoCard(
                 video = post.video,
                 onOpen = { onOpenVideo(post.video, post.user.screenName) }
@@ -201,7 +212,7 @@ fun PostCard(
         }
 
         post.retweet?.let { retweet ->
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(11.dp))
             RetweetCard(
                 retweet = retweet,
                 onOpenImages = { index ->
@@ -224,42 +235,56 @@ fun PostCard(
             )
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(1.dp)
+                .height(0.5.dp)
                 .background(colors.borderSoft)
         )
-        Spacer(Modifier.height(6.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FooterCount(
-                    label = "转",
-                    count = post.repostsCount,
-                    onClick = { onOpenReposts(post) }
-                )
-                FooterCount(
-                    label = "评",
-                    count = post.commentsCount,
-                    onClick = { onOpenComments(post) }
-                )
-                Text(
-                    text = "赞 ${TimeUtils.formatCount(post.likesCount)}",
-                    style = monoStyle(9.5),
-                    color = colors.textFaint,
-                    maxLines = 1
-                )
-            }
-            Spacer(Modifier.weight(1f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ShareFooterAction(
+                icon = Icons.Outlined.Repeat,
+                count = post.repostsCount,
+                contentDescription = "转发",
+                onClick = { onOpenReposts(post) },
+                modifier = Modifier.weight(1f)
+            )
+            ShareFooterAction(
+                icon = Icons.Outlined.ChatBubbleOutline,
+                count = post.commentsCount,
+                contentDescription = "评论",
+                onClick = { onOpenComments(post) },
+                modifier = Modifier.weight(1f)
+            )
+            ShareFooterAction(
+                icon = Icons.Outlined.FavoriteBorder,
+                count = post.likesCount,
+                contentDescription = "点赞",
+                onClick = { onOpenComments(post) },
+                modifier = Modifier.weight(1f)
+            )
             if (allImages.isNotEmpty()) {
-                SaveAllButton(
-                    count = allImages.size,
-                    onClick = { onSaveImages(post.id, allImages) }
+                ShareFooterAction(
+                    icon = Icons.Outlined.Download,
+                    count = 0,
+                    contentDescription = "保存原图",
+                    onClick = { onSaveImages(post.id, allImages) },
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                ShareFooterAction(
+                    icon = Icons.Outlined.MoreHoriz,
+                    count = 0,
+                    contentDescription = if (canManage) "管理微博" else "查看详情",
+                    onClick = { if (canManage) onManagePost(post) else onOpenComments(post) },
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -267,54 +292,37 @@ fun PostCard(
 }
 
 @Composable
-private fun FooterCount(
-    label: String,
+private fun ShareFooterAction(
+    icon: ImageVector,
     count: Int,
-    onClick: () -> Unit
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
     Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
-            .clickable(onClick = onClick)
-            .heightIn(min = 28.dp)
-            .padding(horizontal = 4.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "$label ${TimeUtils.formatCount(count)}",
-            style = monoStyle(9.5),
-            color = colors.textDim,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun SaveAllButton(count: Int, onClick: () -> Unit) {
-    val colors = AppTheme.colors
-    Row(
-        modifier = Modifier
-            .height(28.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp),
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            imageVector = Icons.Outlined.Download,
-            contentDescription = null,
-            tint = colors.textDim,
-            modifier = Modifier.size(13.dp)
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = colors.textFaint,
+            modifier = Modifier.size(18.dp)
         )
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = "保存原图 · $count",
-            color = colors.textDim,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Medium
-        )
+        if (count > 0) {
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = TimeUtils.formatCount(count),
+                style = monoStyle(11.5, FontWeight.Normal, 0.1),
+                color = colors.textFaint,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -373,8 +381,22 @@ private fun ExpandablePostText(
         }
     }
 
+    val accent = AppTheme.colors.accent
+    val styledText = remember(displayText, accent) {
+        buildAnnotatedString {
+            append(displayText)
+            POST_HIGHLIGHT_REGEX.findAll(displayText).forEach { match ->
+                addStyle(
+                    style = SpanStyle(color = accent),
+                    start = match.range.first,
+                    end = match.range.last + 1
+                )
+            }
+        }
+    }
+
     Text(
-        text = displayText,
+        text = styledText,
         color = color,
         fontFamily = FontFamily.Default,
         fontSize = fontSize,

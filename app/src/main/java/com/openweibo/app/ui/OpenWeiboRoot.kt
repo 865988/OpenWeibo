@@ -8,6 +8,9 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1035,6 +1038,12 @@ private fun MainScaffold(
         if (feedRefreshToken > 0) feedViewModel.refresh()
     }
 
+    var bottomBarVisible by remember { mutableStateOf(true) }
+
+    LaunchedEffect(tab) {
+        bottomBarVisible = true
+    }
+
     LaunchedEffect(tab, session.uid) {
         if (tab != MainTab.Account) return@LaunchedEffect
         try {
@@ -1054,93 +1063,115 @@ private fun MainScaffold(
         containerColor = colors.bg,
         contentWindowInsets = WindowInsets.safeDrawing.only(
             WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-        ),
-        bottomBar = {
-            MainBottomBar(
-                selected = tab,
-                onSelect = { tab = it },
-                onTimelineDoubleTap = { feedViewModel.refresh() }
-            )
-        }
+        )
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            when (tab) {
-                MainTab.Timeline -> FeedScreen(
-                    viewModel = feedViewModel,
-                    onOpenImages = onOpenImages,
-                    onSaveImages = onSaveImages,
-                    onOpenComments = onOpenComments,
-                    onOpenReposts = onOpenReposts,
-                    onOpenVideo = onOpenVideo,
-                    onOpenUser = onOpenUser,
-                    currentUid = session.uid,
-                    onManagePost = onManagePost,
-                    onSnackbar = onSnackbar,
-                    onLoginExpired = onLoginExpired,
-                    onCompose = onCompose,
-                    onOpenSearch = onOpenSearch
-                )
+            val nonFeedBottomPadding = if (tab == MainTab.Timeline) 0.dp else 60.dp
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = nonFeedBottomPadding)
+                    .then(if (tab == MainTab.Timeline) Modifier else Modifier.navigationBarsPadding())
+            ) {
+                when (tab) {
+                    MainTab.Timeline -> FeedScreen(
+                        viewModel = feedViewModel,
+                        onOpenImages = onOpenImages,
+                        onSaveImages = onSaveImages,
+                        onOpenComments = onOpenComments,
+                        onOpenReposts = onOpenReposts,
+                        onOpenVideo = onOpenVideo,
+                        onOpenUser = onOpenUser,
+                        currentUid = session.uid,
+                        onManagePost = onManagePost,
+                        onSnackbar = onSnackbar,
+                        onLoginExpired = onLoginExpired,
+                        onCompose = onCompose,
+                        onOpenSearch = onOpenSearch,
+                        bottomBarVisible = bottomBarVisible,
+                        onBottomBarVisibilityChange = { bottomBarVisible = it }
+                    )
 
-                MainTab.Hot -> HotSearchScreen(
-                    viewModel = hotViewModel,
-                    onOpenItem = onOpenHotItem,
-                    onOpenSearch = onOpenSearch,
-                    onSnackbar = onSnackbar,
-                    onLoginExpired = onLoginExpired
-                )
+                    MainTab.Hot -> HotSearchScreen(
+                        viewModel = hotViewModel,
+                        onOpenItem = onOpenHotItem,
+                        onOpenSearch = onOpenSearch,
+                        onSnackbar = onSnackbar,
+                        onLoginExpired = onLoginExpired
+                    )
 
-                MainTab.Chat -> {
-                    val peer = chatThread
-                    if (peer == null) {
-                        MessageScreen(
-                            viewModel = messageViewModel,
-                            onOpenThread = { uid, name, avatar ->
-                                chatThread = Triple(uid, name, avatar)
-                            },
-                            onOpenNotificationPost = { item ->
-                                item.post?.let { post ->
-                                    onOpenComments(post)
-                                }
-                            },
-                            onOpenUserByUid = onOpenUserByUid,
-                            onLoginExpired = onLoginExpired
-                        )
-                    } else {
-                        key(peer.first) {
-                            val threadViewModel: ChatThreadViewModel = viewModel(
-                                key = "chat-${peer.first}-$sessionKey",
-                                factory = ChatThreadViewModel.factory(
-                                    container,
-                                    peer.first,
-                                    peer.second,
-                                    peer.third
-                                )
-                            )
-                            ChatThreadScreen(
-                                viewModel = threadViewModel,
-                                onBack = { chatThread = null },
-                                onSnackbar = onSnackbar,
+                    MainTab.Chat -> {
+                        val peer = chatThread
+                        if (peer == null) {
+                            MessageScreen(
+                                viewModel = messageViewModel,
+                                onOpenThread = { uid, name, avatar ->
+                                    chatThread = Triple(uid, name, avatar)
+                                },
+                                onOpenNotificationPost = { item ->
+                                    item.post?.let { post ->
+                                        onOpenComments(post)
+                                    }
+                                },
+                                onOpenUserByUid = onOpenUserByUid,
                                 onLoginExpired = onLoginExpired
                             )
+                        } else {
+                            key(peer.first) {
+                                val threadViewModel: ChatThreadViewModel = viewModel(
+                                    key = "chat-${peer.first}-$sessionKey",
+                                    factory = ChatThreadViewModel.factory(
+                                        container,
+                                        peer.first,
+                                        peer.second,
+                                        peer.third
+                                    )
+                                )
+                                ChatThreadScreen(
+                                    viewModel = threadViewModel,
+                                    onBack = { chatThread = null },
+                                    onSnackbar = onSnackbar,
+                                    onLoginExpired = onLoginExpired
+                                )
+                            }
                         }
                     }
-                }
 
-                MainTab.Account -> AccountScreen(
-                    session = session,
-                    themeMode = themeMode,
-                    currentVersion = currentVersion,
-                    checkingUpdate = checkingUpdate,
-                    onCheckUpdate = onCheckUpdate,
-                    onThemeModeChange = onThemeModeChange,
-                    onOpenProfile = { onOpenUser(session.toWeiboUser()) },
-                    onOpenFollowers = onOpenFollowers,
-                    onOpenFollowing = onOpenFollowing,
-                    onLogout = onLogout
+                    MainTab.Account -> AccountScreen(
+                        session = session,
+                        themeMode = themeMode,
+                        currentVersion = currentVersion,
+                        checkingUpdate = checkingUpdate,
+                        onCheckUpdate = onCheckUpdate,
+                        onThemeModeChange = onThemeModeChange,
+                        onOpenProfile = { onOpenUser(session.toWeiboUser()) },
+                        onOpenFollowers = onOpenFollowers,
+                        onOpenFollowing = onOpenFollowing,
+                        onLogout = onLogout
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = bottomBarVisible,
+                enter = slideInVertically(
+                    animationSpec = tween(durationMillis = 220),
+                    initialOffsetY = { it }
+                ),
+                exit = slideOutVertically(
+                    animationSpec = tween(durationMillis = 200),
+                    targetOffsetY = { it }
+                ),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                MainBottomBar(
+                    selected = tab,
+                    onSelect = { tab = it },
+                    onTimelineDoubleTap = { feedViewModel.refresh() }
                 )
             }
         }
@@ -1153,44 +1184,63 @@ private fun MainBottomBar(
     onSelect: (MainTab) -> Unit,
     onTimelineDoubleTap: () -> Unit
 ) {
+    val colors = AppTheme.colors
     var lastTimelineTapAt by remember { mutableLongStateOf(0L) }
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 0.dp
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.chrome)
     ) {
-        MainTab.entries.forEach { tab ->
-            val active = tab == selected
-            NavigationBarItem(
-                selected = active,
-                onClick = {
-                    if (tab == MainTab.Timeline) {
-                        val now = SystemClock.elapsedRealtime()
-                        if (lastTimelineTapAt > 0L && now - lastTimelineTapAt <= 350L) {
-                            lastTimelineTapAt = 0L
-                            onTimelineDoubleTap()
-                        } else {
-                            lastTimelineTapAt = now
-                        }
-                    } else {
-                        lastTimelineTapAt = 0L
+        Hairline()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(56.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MainTab.entries.forEach { tab ->
+                val active = tab == selected
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            if (tab == MainTab.Timeline) {
+                                val now = SystemClock.elapsedRealtime()
+                                if (lastTimelineTapAt > 0L && now - lastTimelineTapAt <= 350L) {
+                                    lastTimelineTapAt = 0L
+                                    onTimelineDoubleTap()
+                                } else {
+                                    lastTimelineTapAt = now
+                                }
+                            } else {
+                                lastTimelineTapAt = 0L
+                            }
+                            onSelect(tab)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (active) colors.accent else colors.textFaint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            color = if (active) colors.accent else colors.textFaint,
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                        )
                     }
-                    onSelect(tab)
-                },
-                icon = {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label,
-                        modifier = Modifier.size(22.dp)
-                    )
-                },
-                label = {
-                    Text(
-                        text = tab.label,
-                        fontSize = 12.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
-                    )
                 }
-            )
+            }
         }
     }
 }

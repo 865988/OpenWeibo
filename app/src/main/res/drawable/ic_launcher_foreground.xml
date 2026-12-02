@@ -6,29 +6,30 @@
     android:viewportHeight="108">
     <!-- Outer broadcast signal arc -->
     <path
-        android:pathData="M60,33 A15,15 0 0,1 75,48"
+        android:pathData="M61,32.5 A16,16 0 0,1 77,48.5"
         android:strokeColor="#CCFFFFFF"
         android:strokeLineCap="round"
         android:strokeWidth="3.6" />
     <!-- Inner broadcast signal arc -->
     <path
-        android:pathData="M60,39.5 A8.5,8.5 0 0,1 68.5,48"
-        android:strokeColor="#EEFFFFFF"
+        android:pathData="M61,39 A9.5,9.5 0 0,1 70.5,48.5"
+        android:strokeColor="#F2FFFFFF"
         android:strokeLineCap="round"
         android:strokeWidth="3.6" />
-    <!-- Soft rounded microblog/feed bubble with subtle tail -->
+    <!-- Single-eye white sclera (soft balanced oval) -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M47,46 L55,46 A14,14 0 0,1 69,60 L69,60 A14,14 0 0,1 55,74 L37,74 A4,4 0 0,1 33,70 L33,60 A14,14 0 0,1 47,46 Z" />
-    <!-- Chronological feed lines inside bubble -->
+        android:pathData="M50.5,45.5 C61.2,45.5 69.5,51.5 69.5,59 C69.5,66.5 61.2,72.5 50.5,72.5 C39.8,72.5 31.5,66.5 31.5,59 C31.5,51.5 39.8,45.5 50.5,45.5 Z" />
+    <!-- Dark charcoal iris -->
     <path
-        android:pathData="M42.5,56.5 L58.5,56.5"
-        android:strokeColor="#EC4E49"
-        android:strokeLineCap="round"
-        android:strokeWidth="3.8" />
+        android:fillColor="#FF232026"
+        android:pathData="M50,59.5 m-8.2,0 a8.2,8.2 0 1,0 16.4,0 a8.2,8.2 0 1,0 -16.4,0" />
+    <!-- Primary specular eye highlight -->
     <path
-        android:pathData="M42.5,64 L52,64"
-        android:strokeColor="#F47B6A"
-        android:strokeLineCap="round"
-        android:strokeWidth="3.8" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M47.4,56.6 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+    <!-- Secondary subtle eye highlight -->
+    <path
+        android:fillColor="#DDFFFFFF"
+        android:pathData="M53.4,62.3 m-1.2,0 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0" />
 </vector>

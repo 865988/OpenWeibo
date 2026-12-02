@@ -1,6 +1,10 @@
 package com.openweibo.app.ui.feed
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,7 +39,10 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -43,6 +51,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +100,8 @@ fun FeedScreen(
     onLoginExpired: () -> Unit,
     onCompose: () -> Unit,
     onOpenSearch: () -> Unit,
+    bottomBarVisible: Boolean = true,
+    onBottomBarVisibilityChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -97,8 +111,29 @@ fun FeedScreen(
         derivedStateOf { listState.firstVisibleItemIndex > 2 }
     }
 
+    val nestedScrollConnection = remember(listState) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy < -12f && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 60)) {
+                    onBottomBarVisibilityChange(false)
+                } else if (dy > 12f) {
+                    onBottomBarVisibilityChange(true)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.start()
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 20 }
+            .distinctUntilChanged()
+            .filter { it }
+            .collect { onBottomBarVisibilityChange(true) }
     }
 
     LaunchedEffect(state.loadMoreError) {
@@ -110,6 +145,7 @@ fun FeedScreen(
     LaunchedEffect(state.refreshCount) {
         if (state.refreshCount > 0) {
             listState.scrollToItem(0)
+            onBottomBarVisibilityChange(true)
         }
     }
 
@@ -131,44 +167,36 @@ fun FeedScreen(
                 .widthIn(max = 840.dp)
                 .align(Alignment.TopCenter)
         ) {
-            ScreenHeader(
-                title = "时间线",
-                subtitle = subtitleFor(state),
-                actions = {
-                    IconAction(
-                        icon = Icons.Outlined.Search,
-                        contentDescription = "搜索微博",
-                        onClick = onOpenSearch,
-                        tint = AppTheme.colors.textDim
-                    )
-                    IconAction(
-                        icon = Icons.Outlined.Edit,
-                        contentDescription = "发布微博",
-                        onClick = onCompose,
-                        tint = AppTheme.colors.textDim
-                    )
-                    AnimatedVisibility(visible = state.refreshing) {
-                        Box(
-                            modifier = Modifier.size(36.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = AppTheme.colors.textFaint,
-                                strokeWidth = 1.6.dp
-                            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AppTheme.colors.chrome)
+            ) {
+                ScreenHeader(
+                    title = "全部微博",
+                    subtitle = null,
+                    actions = {
+                        AnimatedVisibility(visible = state.refreshing) {
+                            Box(
+                                modifier = Modifier.size(40.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = AppTheme.colors.accent,
+                                    strokeWidth = 1.8.dp
+                                )
+                            }
                         }
-                    }
-                    AnimatedVisibility(visible = !state.refreshing) {
                         IconAction(
-                            icon = Icons.Outlined.Refresh,
-                            contentDescription = "刷新时间线",
-                            onClick = { viewModel.refresh() },
-                            tint = AppTheme.colors.textDim
+                            icon = Icons.Outlined.Search,
+                            contentDescription = "搜索微博",
+                            onClick = onOpenSearch,
+                            tint = AppTheme.colors.text
                         )
                     }
-                }
-            )
+                )
+            }
             Hairline()
 
             when {
@@ -207,7 +235,11 @@ fun FeedScreen(
                 }
 
                 else -> {
-                    Box(Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(nestedScrollConnection)
+                    ) {
                         PullToRefreshBox(
                             isRefreshing = state.refreshing,
                             onRefresh = { viewModel.refresh() },
@@ -219,10 +251,10 @@ fun FeedScreen(
                                 contentPadding = PaddingValues(
                                     start = 12.dp,
                                     end = 12.dp,
-                                    top = 8.dp,
-                                    bottom = 22.dp
+                                    top = 10.dp,
+                                    bottom = 96.dp
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 if (state.authExpired) {
                                     item(key = "expired", contentType = "banner") {
@@ -265,29 +297,63 @@ fun FeedScreen(
             }
         }
 
-        AnimatedVisibility(
-            visible = showTop,
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 22.dp)
+                .navigationBarsPadding()
+                .padding(end = 18.dp, bottom = 74.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(AppTheme.colors.surfaceRaised)
-                    .border(1.dp, AppTheme.colors.border, CircleShape)
-                    .clickable {
-                        scope.launch { listState.animateScrollToItem(0) }
-                    },
-                contentAlignment = Alignment.Center
+            AnimatedVisibility(
+                visible = showTop && bottomBarVisible,
+                enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                exit = fadeOut() + scaleOut(targetScale = 0.85f)
             ) {
-                Icon(
-                    Icons.Outlined.KeyboardArrowUp,
-                    contentDescription = "回到顶部",
-                    tint = AppTheme.colors.textDim,
-                    modifier = Modifier.size(18.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(AppTheme.colors.surfaceRaised)
+                        .border(0.5.dp, AppTheme.colors.border, CircleShape)
+                        .clickable {
+                            scope.launch {
+                                listState.animateScrollToItem(0)
+                                onBottomBarVisibilityChange(true)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Outlined.KeyboardArrowUp,
+                        contentDescription = "回到顶部",
+                        tint = AppTheme.colors.textDim,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = bottomBarVisible,
+                enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                exit = fadeOut() + scaleOut(targetScale = 0.85f)
+            ) {
+                FloatingActionButton(
+                    onClick = onCompose,
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 3.dp,
+                        pressedElevation = 6.dp
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = "发布微博",
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         }
     }

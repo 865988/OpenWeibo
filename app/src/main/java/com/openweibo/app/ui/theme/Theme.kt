@@ -62,16 +62,16 @@ private val FallbackDarkPalette = AppPalette(
 )
 
 private fun ColorScheme.toAppPalette(darkTheme: Boolean): AppPalette = AppPalette(
-    bg = background,
-    chrome = surfaceContainerLow,
-    surface = surfaceContainer,
-    surfaceAlt = surfaceContainerHigh,
-    surfaceRaised = surfaceContainerHighest,
+    bg = if (darkTheme) background else surfaceContainerLow,
+    chrome = if (darkTheme) surfaceContainerLow else surfaceContainerLowest,
+    surface = if (darkTheme) surfaceContainer else surfaceContainerLowest,
+    surfaceAlt = if (darkTheme) surfaceContainerHigh else surfaceContainer,
+    surfaceRaised = if (darkTheme) surfaceContainerHighest else surfaceContainerHigh,
     border = outlineVariant,
-    borderSoft = outlineVariant.copy(alpha = if (darkTheme) 0.55f else 0.7f),
+    borderSoft = outlineVariant.copy(alpha = if (darkTheme) 0.45f else 0.5f),
     text = onSurface,
     textDim = onSurfaceVariant,
-    textFaint = onSurfaceVariant.copy(alpha = 0.72f),
+    textFaint = onSurfaceVariant.copy(alpha = 0.7f),
     accent = primary,
     onAccent = onPrimary,
     success = if (darkTheme) Color(0xFF7ED99A) else Color(0xFF1F7A3E),

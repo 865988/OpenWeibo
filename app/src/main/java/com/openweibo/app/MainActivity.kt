@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
                 android.graphics.Color.TRANSPARENT
             )
         )
+        enableHighRefreshRate()
         handleShareIntent(intent)
         setContent {
             OpenWeiboRoot(
@@ -38,6 +39,25 @@ class MainActivity : ComponentActivity() {
                 incomingSharedUris = sharedUris,
                 onSharedUrisConsumed = { sharedUris = emptyList() }
             )
+        }
+    }
+
+    private fun enableHighRefreshRate() {
+        runCatching {
+            val currentDisplay = display ?: return
+            val currentMode = currentDisplay.mode
+            val highestMode = currentDisplay.supportedModes
+                .filter {
+                    it.physicalWidth == currentMode.physicalWidth &&
+                        it.physicalHeight == currentMode.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate }
+                ?: return
+            window.attributes = window.attributes.apply {
+                preferredDisplayModeId = highestMode.modeId
+                preferredRefreshRate = highestMode.refreshRate
+            }
+            window.frameRateBoostOnTouchEnabled = true
         }
     }
 
