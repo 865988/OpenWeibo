@@ -10,6 +10,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.openweibo.app.data.FeedCacheStore
 import com.openweibo.app.data.ImageSaver
 import com.openweibo.app.data.MediaSharer
+import com.openweibo.app.data.MutedUsersStore
 import com.openweibo.app.data.PostChange
 import com.openweibo.app.data.SessionManager
 import com.openweibo.app.data.SessionStore
@@ -41,6 +42,7 @@ class AppContainer(context: Context) {
     val mediaSharer = MediaSharer(appContext)
     val updateChecker = UpdateChecker(appContext)
     val feedCacheStore = FeedCacheStore(appContext)
+    val mutedUsersStore = MutedUsersStore(appContext)
     val chatApi = WeiboChatApi(
         contentResolver = appContext.contentResolver,
         json = Json { ignoreUnknownKeys = true; isLenient = true }

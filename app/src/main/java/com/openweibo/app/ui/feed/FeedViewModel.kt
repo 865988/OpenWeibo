@@ -59,6 +59,15 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
         }
+        viewModelScope.launch {
+            container.mutedUsersStore.mutedUids.collect { muted ->
+                if (muted.isNotEmpty()) {
+                    _state.value = _state.value.copy(
+                        posts = _state.value.posts.filterNot { it.user.id in muted }
+                    )
+                }
+            }
+        }
     }
 
     fun start() {
@@ -68,9 +77,11 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
         if (!uid.isNullOrBlank()) {
             viewModelScope.launch {
                 val cached = container.feedCacheStore.load(uid)
-                if (cached != null && _state.value.posts.isEmpty()) {
+                val muted = container.mutedUsersStore.mutedUids.value
+                val visibleCached = cached?.posts?.filterNot { it.user.id in muted }.orEmpty()
+                if (cached != null && visibleCached.isNotEmpty() && _state.value.posts.isEmpty()) {
                     _state.value = _state.value.copy(
-                        posts = cached.posts,
+                        posts = visibleCached,
                         initialLoading = false,
                         lastUpdated = cached.savedAtMillis
                     )
@@ -155,8 +166,9 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private suspend fun applyFirstPage(uid: String, page: FeedPage) {
+        val muted = container.mutedUsersStore.mutedUids.value
         val sorted = withContext(Dispatchers.Default) {
-            sortChronologically(page.posts)
+            sortChronologically(page.posts).filterNot { it.user.id in muted }
         }
         cursor = page.nextCursor
         _state.value = _state.value.copy(
@@ -175,8 +187,9 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun appendPage(page: FeedPage, requestedCursor: String) {
         val existing = _state.value.posts
+        val muted = container.mutedUsersStore.mutedUids.value
         val merged = withContext(Dispatchers.Default) {
-            sortChronologically(existing + page.posts)
+            sortChronologically(existing + page.posts).filterNot { it.user.id in muted }
         }
         val nextCursor = page.nextCursor
         val noProgress = nextCursor.isNullOrBlank() ||

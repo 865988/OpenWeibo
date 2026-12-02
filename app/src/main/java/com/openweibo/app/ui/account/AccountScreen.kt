@@ -64,6 +64,8 @@ fun AccountScreen(
     currentVersion: String,
     checkingUpdate: Boolean,
     onCheckUpdate: () -> Unit,
+    mutedCount: Int = 0,
+    onClearMuted: () -> Unit = {},
     onThemeModeChange: (ThemeMode) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenFollowers: () -> Unit,
@@ -236,6 +238,15 @@ fun AccountScreen(
                             }
                         }
                     )
+                    if (mutedCount > 0) {
+                        Hairline()
+                        SettingRow(
+                            title = "已屏蔽作者",
+                            subtitle = "已隐藏 $mutedCount 位作者的微博，点击全部解除屏蔽",
+                            onClick = onClearMuted,
+                            trailing = { ValueTag("清空") }
+                        )
+                    }
                     Hairline()
                     SettingRow(
                         title = "退出登录",

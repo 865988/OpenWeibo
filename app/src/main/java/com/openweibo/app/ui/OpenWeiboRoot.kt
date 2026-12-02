@@ -1,8 +1,11 @@
 package com.openweibo.app.ui
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.OpenableColumns
@@ -33,9 +36,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -73,6 +76,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -108,6 +112,7 @@ import com.openweibo.app.ui.feed.DeletePostDialog
 import com.openweibo.app.ui.feed.FeedScreen
 import com.openweibo.app.ui.feed.FeedViewModel
 import com.openweibo.app.ui.feed.LocalLongTextLoader
+import com.openweibo.app.ui.feed.LocalPostOverflowHandler
 import com.openweibo.app.ui.feed.LongTextLoader
 import com.openweibo.app.ui.feed.PostManageDialog
 import com.openweibo.app.ui.followers.FollowersMode
@@ -166,7 +171,7 @@ private data class OverlayEntry(
 )
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
-    Timeline("时间线", Icons.Outlined.DynamicFeed),
+    Timeline("时间线", Icons.Outlined.Timeline),
     Hot("热搜", Icons.Outlined.Whatshot),
     Chat("消息", Icons.Outlined.MailOutline),
     Account("我的", Icons.Outlined.PersonOutline)
@@ -215,9 +220,11 @@ fun OpenWeiboRoot(
         var preparingEdit by remember { mutableStateOf(false) }
         var sharing by remember { mutableStateOf(false) }
         var pendingMessageUser by remember { mutableStateOf<WeiboUser?>(null) }
+        var overflowTarget by remember { mutableStateOf<WeiboPost?>(null) }
         var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
         var checkingUpdate by remember { mutableStateOf(false) }
         val currentVersion = remember { container.updateChecker.currentVersionName() }
+        val mutedUids by container.mutedUsersStore.mutedUids.collectAsStateWithLifecycle()
 
         fun notify(message: String, long: Boolean = false) {
             if (message.isBlank()) return
@@ -604,6 +611,9 @@ fun OpenWeiboRoot(
                         val activeSession = container.sessionManager.current
                             ?: throw AuthenticationException("登录状态已过期，请重新登录")
                         container.api.fetchLongText(activeSession, statusId)
+                    },
+                    LocalPostOverflowHandler provides { post ->
+                        overflowTarget = post
                     }
                 ) {
                 val sessionKey = "${currentSession.uid}-${currentSession.cookies.hashCode()}"
@@ -647,7 +657,13 @@ fun OpenWeiboRoot(
                     onOpenUserByUid = ::openUserByUid,
                     currentVersion = currentVersion,
                     checkingUpdate = checkingUpdate,
-                    onCheckUpdate = { checkForUpdates(manual = true) }
+                    onCheckUpdate = { checkForUpdates(manual = true) },
+                    mutedCount = mutedUids.size,
+                    onClearMuted = {
+                        container.mutedUsersStore.clearAll()
+                        feedRefreshToken += 1
+                        notify("已解除全部屏蔽，正在刷新时间线")
+                    }
                 )
 
                 overlays.forEach { entry ->
@@ -880,6 +896,102 @@ fun OpenWeiboRoot(
                 }
             }
 
+            overflowTarget?.let { post ->
+                val isOwnPost = session != null &&
+                    post.user.id.trim().isNotEmpty() &&
+                    post.user.id.trim() == session?.uid?.trim()
+                SharePostOverflowDialog(
+                    post = post,
+                    isOwnPost = isOwnPost,
+                    onDismiss = { overflowTarget = null },
+                    onCopy = {
+                        overflowTarget = null
+                        val clipboard = container.appContext
+                            .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val textToCopy = post.text.ifBlank { post.retweet?.text.orEmpty() }
+                            .ifBlank { post.webUrl }
+                        clipboard.setPrimaryClip(ClipData.newPlainText("微博正文", textToCopy))
+                        notify("已复制微博内容")
+                    },
+                    onShare = {
+                        overflowTarget = null
+                        val shareBody = buildString {
+                            append("@").append(post.user.screenName).append("：")
+                            append(post.text.take(180))
+                            if (post.webUrl.isNotBlank()) {
+                                append("\n").append(post.webUrl)
+                            }
+                        }
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, shareBody)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching {
+                            container.appContext.startActivity(
+                                Intent.createChooser(sendIntent, "分享微博")
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }.onFailure {
+                            notify("无法打开分享面板")
+                        }
+                    },
+                    onSaveImages = {
+                        overflowTarget = null
+                        performSave(post.id, post.allImages)
+                    },
+                    onOpenInBrowser = {
+                        overflowTarget = null
+                        val url = post.webUrl
+                        if (url.startsWith("https://")) {
+                            runCatching {
+                                container.appContext.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }.onFailure {
+                                notify("无法打开浏览器")
+                            }
+                        }
+                    },
+                    onUnfollow = {
+                        overflowTarget = null
+                        val activeSession = container.sessionManager.current
+                        if (activeSession == null || post.user.id.isBlank()) return@SharePostOverflowDialog
+                        scope.launch {
+                            try {
+                                container.api.setFollowing(activeSession, post.user.id, follow = false)
+                                notify("已取消关注 @${post.user.screenName}")
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: AuthenticationException) {
+                                closeOverlays()
+                                container.feedCacheStore.clearAll()
+                                container.sessionManager.clear()
+                                notify("登录已过期，请重新登录")
+                            } catch (error: Exception) {
+                                notify(error.message ?: "取消关注失败，请重试")
+                            }
+                        }
+                    },
+                    onMuteAuthor = {
+                        overflowTarget = null
+                        if (post.user.id.isNotBlank()) {
+                            container.mutedUsersStore.mute(post.user.id)
+                            notify("已屏蔽 @${post.user.screenName} 的微博")
+                        }
+                    },
+                    onEdit = {
+                        overflowTarget = null
+                        requestEdit(post)
+                    },
+                    onDelete = {
+                        overflowTarget = null
+                        requestDelete(post)
+                    }
+                )
+            }
+
             manageTarget?.let { post ->
                 PostManageDialog(
                     post = post,
@@ -998,7 +1110,9 @@ private fun MainScaffold(
     onOpenUserByUid: (String) -> Unit,
     currentVersion: String,
     checkingUpdate: Boolean,
-    onCheckUpdate: () -> Unit
+    onCheckUpdate: () -> Unit,
+    mutedCount: Int,
+    onClearMuted: () -> Unit
 ) {
     val colors = AppTheme.colors
     var tab by rememberSaveable { mutableStateOf(MainTab.Timeline) }
@@ -1147,6 +1261,8 @@ private fun MainScaffold(
                         currentVersion = currentVersion,
                         checkingUpdate = checkingUpdate,
                         onCheckUpdate = onCheckUpdate,
+                        mutedCount = mutedCount,
+                        onClearMuted = onClearMuted,
                         onThemeModeChange = onThemeModeChange,
                         onOpenProfile = { onOpenUser(session.toWeiboUser()) },
                         onOpenFollowers = onOpenFollowers,
@@ -1196,7 +1312,7 @@ private fun MainBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .height(56.dp)
+                .height(52.dp)
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1223,25 +1339,86 @@ private fun MainBottomBar(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (active) colors.accent else colors.textFaint,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = tab.label,
-                            color = if (active) colors.accent else colors.textFaint,
-                            fontSize = 10.5.sp,
-                            lineHeight = 13.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    }
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.label,
+                        tint = if (active) colors.accent else colors.textFaint,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SharePostOverflowDialog(
+    post: WeiboPost,
+    isOwnPost: Boolean,
+    onDismiss: () -> Unit,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onSaveImages: () -> Unit,
+    onOpenInBrowser: () -> Unit,
+    onUnfollow: () -> Unit,
+    onMuteAuthor: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = AppTheme.colors
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.surface)
+                .padding(vertical = 8.dp)
+        ) {
+            OverflowMenuItem(label = "复制", onClick = onCopy)
+            OverflowMenuItem(label = "分享", onClick = onShare)
+            if (post.allImages.isNotEmpty()) {
+                OverflowMenuItem(
+                    label = "保存全部原图（${post.allImages.size} 张）",
+                    onClick = onSaveImages
+                )
+            }
+            if (post.webUrl.startsWith("https://")) {
+                OverflowMenuItem(label = "在浏览器中打开", onClick = onOpenInBrowser)
+            }
+            if (isOwnPost) {
+                OverflowMenuItem(label = "编辑微博", onClick = onEdit)
+                OverflowMenuItem(label = "删除微博", danger = true, onClick = onDelete)
+            } else {
+                OverflowMenuItem(label = "取消关注", onClick = onUnfollow)
+                OverflowMenuItem(
+                    label = "屏蔽 @${post.user.screenName} 的微博",
+                    onClick = onMuteAuthor
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverflowMenuItem(
+    label: String,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) {
+    val colors = AppTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 15.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(
+            text = label,
+            color = if (danger) colors.danger else colors.text,
+            fontSize = 15.5.sp,
+            lineHeight = 22.sp
+        )
     }
 }
 

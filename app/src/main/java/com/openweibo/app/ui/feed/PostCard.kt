@@ -74,6 +74,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+import androidx.compose.runtime.staticCompositionLocalOf
+
+val LocalPostOverflowHandler = staticCompositionLocalOf<((WeiboPost) -> Unit)?> { null }
+
 private val POST_HIGHLIGHT_REGEX = Regex("(#[^#\\n]{1,40}#)|(@[\\u4E00-\\u9FA5A-Za-z0-9_-]{1,30})")
 
 @Composable
@@ -93,8 +97,8 @@ fun PostCard(
 ) {
     val colors = AppTheme.colors
     val shape = RoundedCornerShape(16.dp)
-    val allImages = remember(post) { post.allImages }
     val canManage = currentUid.isNotBlank() && sameUid(post.user.id, currentUid)
+    val overflowHandler = LocalPostOverflowHandler.current
 
     Column(
         modifier = modifier
@@ -270,23 +274,22 @@ fun PostCard(
                 onClick = { onOpenComments(post) },
                 modifier = Modifier.weight(1f)
             )
-            if (allImages.isNotEmpty()) {
-                ShareFooterAction(
-                    icon = Icons.Outlined.Download,
-                    count = 0,
-                    contentDescription = "保存原图",
-                    onClick = { onSaveImages(post.id, allImages) },
-                    modifier = Modifier.weight(1f)
-                )
-            } else {
-                ShareFooterAction(
-                    icon = Icons.Outlined.MoreHoriz,
-                    count = 0,
-                    contentDescription = if (canManage) "管理微博" else "查看详情",
-                    onClick = { if (canManage) onManagePost(post) else onOpenComments(post) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            ShareFooterAction(
+                icon = Icons.Outlined.MoreHoriz,
+                count = 0,
+                contentDescription = "更多操作",
+                onClick = {
+                    val handler = overflowHandler
+                    if (handler != null) {
+                        handler(post)
+                    } else if (canManage) {
+                        onManagePost(post)
+                    } else {
+                        onOpenComments(post)
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
