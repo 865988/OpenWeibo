@@ -66,7 +66,7 @@ class ChatThreadViewModel(
             )
             return
         }
-        _state.value = _state.value.copy(loading = _state.value.messages.isEmpty(), error = null)
+        _state.value = _state.value.copy(loading = true, error = null)
         job = viewModelScope.launch {
             try {
                 val page = container.chatApi.fetchMessages(session, peerUid, sinceId = null)

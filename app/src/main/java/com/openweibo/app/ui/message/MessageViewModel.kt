@@ -91,7 +91,7 @@ class MessageViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         _state.value = _state.value.copy(
-            chatLoading = _state.value.conversations.isEmpty(),
+            chatLoading = true,
             chatError = null
         )
         chatJob = viewModelScope.launch {

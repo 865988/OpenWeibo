@@ -100,23 +100,6 @@ fun HotSearchScreen(
                         onClick = onOpenSearch,
                         tint = AppTheme.colors.textDim
                     )
-                    AnimatedVisibility(visible = state.loading || state.refreshing) {
-                        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = AppTheme.colors.textFaint,
-                                strokeWidth = 1.6.dp
-                            )
-                        }
-                    }
-                    AnimatedVisibility(visible = !state.loading && !state.refreshing) {
-                        IconAction(
-                            icon = Icons.Outlined.Refresh,
-                            contentDescription = "刷新热搜",
-                            onClick = { viewModel.refresh() },
-                            tint = AppTheme.colors.textDim
-                        )
-                    }
                 }
             )
             Hairline()
