@@ -66,7 +66,6 @@ class MessageViewModel(private val container: AppContainer) : ViewModel() {
     fun refreshCurrent() {
         val kind = _state.value.tab
         if (kind == NotificationKind.DirectMessage) {
-            _state.value = _state.value.copy(chatLoaded = false)
             loadConversations()
         } else {
             loadCategory(kind, page = 1, append = false)

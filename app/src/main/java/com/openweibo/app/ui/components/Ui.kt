@@ -99,8 +99,17 @@ fun Avatar(
     ) {
         Monogram(name, size)
         if (url.isNotBlank()) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val stableKey = androidx.compose.runtime.remember(url) { url.substringBefore('?') }
+            val request = androidx.compose.runtime.remember(url, stableKey) {
+                coil3.request.ImageRequest.Builder(context)
+                    .data(url)
+                    .memoryCacheKey(stableKey)
+                    .placeholderMemoryCacheKey(coil3.memory.MemoryCache.Key(stableKey))
+                    .build()
+            }
             AsyncImage(
-                model = url,
+                model = request,
                 contentDescription = "$name 的头像",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop

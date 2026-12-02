@@ -148,6 +148,7 @@ fun MessageScreen(
                 NotificationKind.DirectMessage -> ChatConversationList(
                     conversations = state.conversations,
                     loading = state.chatLoading,
+                    loaded = state.chatLoaded,
                     error = state.chatError,
                     onOpenThread = onOpenThread,
                     onRetry = { viewModel.refreshCurrent() },
@@ -172,6 +173,7 @@ fun MessageScreen(
 private fun ChatConversationList(
     conversations: List<ChatConversation>,
     loading: Boolean,
+    loaded: Boolean,
     error: String?,
     onOpenThread: (uid: String, name: String, avatar: String) -> Unit,
     onRetry: () -> Unit,
@@ -180,12 +182,12 @@ private fun ChatConversationList(
     val listState = rememberLazyListState()
     AutoLoadMore(listState = listState, onLoadMore = onLoadMore)
     PullToRefreshBox(
-        isRefreshing = loading && conversations.isNotEmpty(),
+        isRefreshing = loading && (loaded || conversations.isNotEmpty()),
         onRefresh = onRetry,
         modifier = Modifier.fillMaxSize()
     ) {
         when {
-            loading && conversations.isEmpty() -> LoadingRows()
+            !loaded && loading && conversations.isEmpty() -> LoadingRows()
             error != null && conversations.isEmpty() -> EmptyState(
                 icon = Icons.Outlined.CloudOff,
                 title = "私信加载失败",
@@ -242,15 +244,16 @@ private fun NotificationList(
 ) {
     val colors = AppTheme.colors
     val items = slice?.items.orEmpty()
+    val loaded = slice?.loaded == true
     val listState = rememberLazyListState()
     AutoLoadMore(listState = listState, onLoadMore = onLoadMore)
     PullToRefreshBox(
-        isRefreshing = slice?.loading == true && items.isNotEmpty(),
+        isRefreshing = slice?.loading == true && (loaded || items.isNotEmpty()),
         onRefresh = onRetry,
         modifier = Modifier.fillMaxSize()
     ) {
     when {
-        slice == null || (slice.loading && items.isEmpty()) -> LoadingRows()
+        slice == null || (!loaded && slice.loading && items.isEmpty()) -> LoadingRows()
 
         slice.error != null && items.isEmpty() -> EmptyState(
             icon = Icons.Outlined.CloudOff,
