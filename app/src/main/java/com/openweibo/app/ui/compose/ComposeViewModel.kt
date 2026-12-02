@@ -57,7 +57,8 @@ data class ComposeUiState(
 
 class ComposeViewModel(
     private val container: AppContainer,
-    private val editingPost: EditablePost? = null
+    private val editingPost: EditablePost? = null,
+    initialMedia: List<MediaFile> = emptyList()
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -70,6 +71,12 @@ class ComposeViewModel(
     val state: StateFlow<ComposeUiState> = _state.asStateFlow()
 
     private var publishJob: Job? = null
+
+    init {
+        if (initialMedia.isNotEmpty()) {
+            addMedia(initialMedia)
+        }
+    }
 
     fun updateContent(value: String) {
         val clipped = value.take(MAX_CONTENT_LENGTH)
@@ -457,12 +464,13 @@ class ComposeViewModel(
 
         fun factory(
             container: AppContainer,
-            editingPost: EditablePost? = null
+            editingPost: EditablePost? = null,
+            initialMedia: List<MediaFile> = emptyList()
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return ComposeViewModel(container, editingPost) as T
+                    return ComposeViewModel(container, editingPost, initialMedia) as T
                 }
             }
     }

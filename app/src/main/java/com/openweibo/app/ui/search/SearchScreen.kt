@@ -26,8 +26,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lock
@@ -42,13 +46,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -129,6 +138,8 @@ fun SearchScreen(
 
     BackHandler(onBack = onClose)
 
+    var draftQuery by remember(query) { mutableStateOf(query) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -142,15 +153,29 @@ fun SearchScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
             SearchTopBar(
-                query = query,
-                postCount = state.posts.size,
+                input = draftQuery,
+                onInputChange = { draftQuery = it },
                 busy = state.initialLoading || state.refreshing,
                 onClose = onClose,
+                onSubmit = {
+                    val trimmed = draftQuery.trim()
+                    if (trimmed.isNotBlank()) {
+                        viewModel.submitQuery(trimmed)
+                    }
+                },
                 onRefresh = { viewModel.refresh() }
             )
             Hairline()
 
             when {
+                state.query.isBlank() && state.posts.isEmpty() -> {
+                    EmptyState(
+                        icon = Icons.Outlined.Search,
+                        title = "搜索微博",
+                        body = "在上方输入关键词、话题或博主名，按回车开始搜索。"
+                    )
+                }
+
                 state.initialLoading && state.posts.isEmpty() -> {
                     SearchLoading()
                 }
@@ -269,10 +294,11 @@ fun SearchScreen(
 
 @Composable
 private fun SearchTopBar(
-    query: String,
-    postCount: Int,
+    input: String,
+    onInputChange: (String) -> Unit,
     busy: Boolean,
     onClose: () -> Unit,
+    onSubmit: () -> Unit,
     onRefresh: () -> Unit
 ) {
     val colors = AppTheme.colors
@@ -284,46 +310,85 @@ private fun SearchTopBar(
     ) {
         IconAction(
             icon = Icons.AutoMirrored.Outlined.ArrowBack,
-            contentDescription = "返回热搜",
+            contentDescription = "返回",
             onClick = onClose,
             tint = colors.textDim
         )
         Spacer(Modifier.width(4.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = query.ifBlank { "热搜" },
-                color = colors.text,
-                fontFamily = FontFamily.Default,
-                fontSize = 17.sp,
-                lineHeight = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clip(CircleShape)
+                .background(colors.surfaceAlt)
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Search,
+                contentDescription = null,
+                tint = colors.textFaint,
+                modifier = Modifier.size(17.dp)
             )
-            MonoLabel(
-                text = if (postCount > 0) {
-                    "HOT SEARCH / $postCount POSTS"
-                } else {
-                    "HOT SEARCH / WEIBO"
-                },
-                size = 8.5
-            )
+            Spacer(Modifier.width(8.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (input.isEmpty()) {
+                    Text(
+                        text = "搜索微博或关键词…",
+                        color = colors.textFaint,
+                        fontSize = 14.sp,
+                        maxLines = 1
+                    )
+                }
+                BasicTextField(
+                    value = input,
+                    onValueChange = onInputChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = colors.text,
+                        fontFamily = FontFamily.Default,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    ),
+                    cursorBrush = SolidColor(colors.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (input.isNotEmpty()) {
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .clickable { onInputChange("") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "清空",
+                        tint = colors.textFaint,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
         }
+        Spacer(Modifier.width(4.dp))
         if (busy) {
-            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    color = colors.textFaint,
-                    strokeWidth = 1.5.dp
+                    modifier = Modifier.size(16.dp),
+                    color = colors.accent,
+                    strokeWidth = 1.8.dp
                 )
             }
         } else {
             IconAction(
-                icon = Icons.Outlined.Refresh,
-                contentDescription = "刷新搜索结果",
-                onClick = onRefresh,
-                tint = colors.textFaint,
-                iconSize = 17.dp
+                icon = if (input.isNotBlank()) Icons.Outlined.Search else Icons.Outlined.Refresh,
+                contentDescription = if (input.isNotBlank()) "开始搜索" else "刷新搜索结果",
+                onClick = { if (input.isNotBlank()) onSubmit() else onRefresh() },
+                tint = colors.accent,
+                iconSize = 20.dp
             )
         }
     }

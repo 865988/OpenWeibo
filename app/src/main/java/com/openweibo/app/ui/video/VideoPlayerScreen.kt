@@ -87,8 +87,8 @@ import com.openweibo.app.ui.theme.monoStyle
 import kotlinx.coroutines.delay
 
 private const val VIDEO_USER_AGENT =
-    "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+    "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
 
 @OptIn(UnstableApi::class)
 @Composable

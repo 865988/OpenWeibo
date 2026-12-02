@@ -3,7 +3,9 @@ package com.openweibo.app.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.net.Uri
 import android.os.SystemClock
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -76,6 +78,7 @@ import com.openweibo.app.data.AppUpdate
 import com.openweibo.app.data.AuthenticationException
 import com.openweibo.app.data.EditablePost
 import com.openweibo.app.data.HotItem
+import com.openweibo.app.data.MediaFile
 import com.openweibo.app.data.PostChange
 import com.openweibo.app.data.SaveResult
 import com.openweibo.app.data.Session
@@ -121,7 +124,9 @@ import com.openweibo.app.ui.video.VideoPlayerScreen
 import com.openweibo.app.ui.viewer.ImageViewer
 import com.openweibo.app.ui.viewer.ShareAction
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class ViewerState(
     val postId: String,
@@ -148,7 +153,7 @@ private sealed interface OverlayTarget {
     data class Search(val query: String) : OverlayTarget
     data object Followers : OverlayTarget
     data object Following : OverlayTarget
-    data object Compose : OverlayTarget
+    data class Compose(val initialMedia: List<MediaFile> = emptyList()) : OverlayTarget
     data class Edit(val post: WeiboPost, val editable: EditablePost) : OverlayTarget
 }
 
@@ -165,7 +170,11 @@ private enum class MainTab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-fun OpenWeiboRoot(container: AppContainer) {
+fun OpenWeiboRoot(
+    container: AppContainer,
+    incomingSharedUris: List<Uri> = emptyList(),
+    onSharedUrisConsumed: () -> Unit = {}
+) {
     val themeMode by container.settingsStore.themeMode.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
     val darkTheme = when (themeMode) {
@@ -253,6 +262,19 @@ fun OpenWeiboRoot(container: AppContainer) {
         fun pushOverlay(target: OverlayTarget) {
             overlaySequence += 1L
             overlays.add(OverlayEntry(overlaySequence, target))
+        }
+
+        LaunchedEffect(incomingSharedUris, session?.uid) {
+            if (incomingSharedUris.isEmpty() || session == null) return@LaunchedEffect
+            val media = withContext(Dispatchers.IO) {
+                resolveSharedMedia(container.appContext, incomingSharedUris)
+            }
+            onSharedUrisConsumed()
+            if (media.isNotEmpty()) {
+                pushOverlay(OverlayTarget.Compose(initialMedia = media))
+            } else {
+                notify("无法读取分享的媒体文件")
+            }
         }
 
         fun popOverlay(entryId: Long) {
@@ -601,16 +623,19 @@ fun OpenWeiboRoot(container: AppContainer) {
                     onOpenFollowers = { pushOverlay(OverlayTarget.Followers) },
                     onOpenFollowing = { pushOverlay(OverlayTarget.Following) },
                     feedRefreshToken = feedRefreshToken,
-                    onCompose = { pushOverlay(OverlayTarget.Compose) },
+                    onCompose = { pushOverlay(OverlayTarget.Compose()) },
+                    onOpenSearch = { pushOverlay(OverlayTarget.Search("")) },
                     onManagePost = { manageTarget = it },
                     onSnackbar = { notify(it) },
                     onLoginExpired = {
                         closeOverlays()
+                        container.feedCacheStore.clearAll()
                         container.sessionManager.clear()
                         notify("登录已过期，请重新登录")
                     },
                     onLogout = {
                         closeOverlays()
+                        container.feedCacheStore.clearAll()
                         container.sessionManager.clear()
                         notify("已退出登录，本机会话已清除")
                     },
@@ -768,10 +793,13 @@ fun OpenWeiboRoot(container: AppContainer) {
                                 )
                             }
 
-                            OverlayTarget.Compose -> {
+                            is OverlayTarget.Compose -> {
                                 val composeViewModel: ComposeViewModel = viewModel(
                                     key = "compose-$sessionKey-${entry.id}",
-                                    factory = ComposeViewModel.factory(container)
+                                    factory = ComposeViewModel.factory(
+                                        container = container,
+                                        initialMedia = target.initialMedia
+                                    )
                                 )
                                 ComposeScreen(
                                     viewModel = composeViewModel,
@@ -957,6 +985,7 @@ private fun MainScaffold(
     onOpenFollowing: () -> Unit,
     feedRefreshToken: Int,
     onCompose: () -> Unit,
+    onOpenSearch: () -> Unit,
     onManagePost: (WeiboPost) -> Unit,
     onSnackbar: (String) -> Unit,
     onLoginExpired: () -> Unit,
@@ -1052,12 +1081,14 @@ private fun MainScaffold(
                     onManagePost = onManagePost,
                     onSnackbar = onSnackbar,
                     onLoginExpired = onLoginExpired,
-                    onCompose = onCompose
+                    onCompose = onCompose,
+                    onOpenSearch = onOpenSearch
                 )
 
                 MainTab.Hot -> HotSearchScreen(
                     viewModel = hotViewModel,
                     onOpenItem = onOpenHotItem,
+                    onOpenSearch = onOpenSearch,
                     onSnackbar = onSnackbar,
                     onLoginExpired = onLoginExpired
                 )
@@ -1232,4 +1263,45 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+private fun resolveSharedMedia(context: Context, uris: List<Uri>): List<MediaFile> {
+    val resolver = context.contentResolver
+    return uris.mapNotNull { uri ->
+        runCatching {
+            var name = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+            var size = -1L
+            resolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                        name = cursor.getString(nameIdx).orEmpty()
+                    }
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                        size = cursor.getLong(sizeIdx)
+                    }
+                }
+            }
+            if (size <= 0L) {
+                size = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
+            }
+            val mime = resolver.getType(uri).orEmpty().ifBlank { "image/jpeg" }
+            if (name.isBlank()) {
+                name = if (mime.startsWith("video/")) "shared_video.mp4" else "shared_image.jpg"
+            }
+            MediaFile(
+                uri = uri,
+                name = name,
+                mimeType = mime,
+                size = size
+            )
+        }.getOrNull()
+    }
 }

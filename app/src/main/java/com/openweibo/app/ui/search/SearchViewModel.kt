@@ -18,8 +18,9 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 
 data class SearchUiState(
+    val query: String = "",
     val posts: List<WeiboPost> = emptyList(),
-    val initialLoading: Boolean = true,
+    val initialLoading: Boolean = false,
     val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
     val error: String? = null,
@@ -31,10 +32,16 @@ data class SearchUiState(
 
 class SearchViewModel(
     private val container: AppContainer,
-    private val query: String
+    initialQuery: String
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(SearchUiState())
+    private var activeQuery: String = initialQuery.trim()
+    private val _state = MutableStateFlow(
+        SearchUiState(
+            query = activeQuery,
+            initialLoading = activeQuery.isNotBlank()
+        )
+    )
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
     private var nextPage = 1
@@ -58,10 +65,27 @@ class SearchViewModel(
     }
 
     fun start() {
+        if (activeQuery.isNotBlank()) {
+            refresh()
+        }
+    }
+
+    fun submitQuery(newQuery: String) {
+        val cleaned = newQuery.trim()
+        if (cleaned.isBlank()) return
+        loadJob?.cancel()
+        loadJob = null
+        activeQuery = cleaned
+        nextPage = 1
+        _state.value = SearchUiState(
+            query = cleaned,
+            initialLoading = true
+        )
         refresh()
     }
 
     fun refresh() {
+        if (activeQuery.isBlank()) return
         if (loadJob?.isActive == true) return
         val session = container.sessionManager.current ?: run {
             _state.value = _state.value.copy(
@@ -80,9 +104,10 @@ class SearchViewModel(
             loadMoreError = null,
             authExpired = false
         )
+        val currentQuery = activeQuery
         loadJob = viewModelScope.launch {
             try {
-                val page = container.api.fetchSearch(session, query, 1)
+                val page = container.api.fetchSearch(session, currentQuery, 1)
                 nextPage = page.nextPage
                 _state.value = _state.value.copy(
                     posts = page.posts,
@@ -105,6 +130,7 @@ class SearchViewModel(
     }
 
     fun loadMore() {
+        if (activeQuery.isBlank()) return
         if (loadJob?.isActive == true) return
         val current = _state.value
         if (current.initialLoading || current.refreshing || current.loadingMore || current.endReached) {
@@ -115,10 +141,11 @@ class SearchViewModel(
             return
         }
         val page = nextPage
+        val currentQuery = activeQuery
         _state.value = current.copy(loadingMore = true, loadMoreError = null)
         loadJob = viewModelScope.launch {
             try {
-                val result = container.api.fetchSearch(session, query, page)
+                val result = container.api.fetchSearch(session, currentQuery, page)
                 val latest = _state.value
                 val merged = (latest.posts + result.posts)
                     .distinctBy { it.id.ifBlank { it.bid } }

@@ -183,8 +183,8 @@ class MediaSharer(private val context: Context) {
 
     private companion object {
         const val MOBILE_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
         const val CACHE_TTL_MS = 24L * 60 * 60 * 1000
         const val PACKAGE_QQ = "com.tencent.mobileqq"
         const val PACKAGE_QQ_TIM = "com.tencent.tim"

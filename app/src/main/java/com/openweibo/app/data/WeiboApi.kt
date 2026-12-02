@@ -1396,11 +1396,11 @@ class WeiboApi(
 
     companion object {
         private const val MOBILE_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                "(KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
         private const val DESKTOP_UPLOAD_SOURCE = "339644097"
         private const val MAX_IMAGE_BYTES = 10 * 1024 * 1024
         private const val MAX_VIDEO_BYTES = 4L * 1024L * 1024L * 1024L

@@ -1,5 +1,7 @@
 package com.openweibo.app.data
 
+import kotlinx.serialization.Serializable
+
 data class Session(
     val cookies: String,
     val uid: String,
@@ -14,6 +16,7 @@ data class Session(
     val desktopCookies: String = ""
 )
 
+@Serializable
 data class WeiboUser(
     val id: String,
     val screenName: String,
@@ -31,6 +34,7 @@ data class WeiboUser(
         get() = following && followsMe
 }
 
+@Serializable
 data class WeiboImage(
     val thumbnailUrl: String,
     val originalUrl: String,
@@ -46,6 +50,7 @@ data class WeiboImage(
         }
 }
 
+@Serializable
 data class VideoStream(
     val url: String,
     val label: String = "",
@@ -74,6 +79,7 @@ data class VideoStream(
         get() = formatLabel == "HLS"
 }
 
+@Serializable
 data class VideoPreview(
     val coverUrl: String,
     val pageUrl: String,
@@ -92,6 +98,7 @@ data class VideoPreview(
         }
 }
 
+@Serializable
 data class Retweet(
     val id: String,
     val bid: String = "",
@@ -129,6 +136,7 @@ data class Retweet(
     )
 }
 
+@Serializable
 data class WeiboPost(
     val id: String,
     val bid: String,

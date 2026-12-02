@@ -64,7 +64,22 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
     fun start() {
         if (started) return
         started = true
-        refresh(initial = true)
+        val uid = container.sessionManager.current?.uid
+        if (!uid.isNullOrBlank()) {
+            viewModelScope.launch {
+                val cached = container.feedCacheStore.load(uid)
+                if (cached != null && _state.value.posts.isEmpty()) {
+                    _state.value = _state.value.copy(
+                        posts = cached.posts,
+                        initialLoading = false,
+                        lastUpdated = cached.savedAtMillis
+                    )
+                }
+                refresh(initial = true)
+            }
+        } else {
+            refresh(initial = true)
+        }
     }
 
     fun refresh(initial: Boolean = false) {
@@ -90,7 +105,7 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
         loadJob = viewModelScope.launch {
             try {
                 val page = container.api.fetchFeed(session.cookies, null)
-                applyFirstPage(page)
+                applyFirstPage(session.uid, page)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -139,7 +154,7 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private suspend fun applyFirstPage(page: FeedPage) {
+    private suspend fun applyFirstPage(uid: String, page: FeedPage) {
         val sorted = withContext(Dispatchers.Default) {
             sortChronologically(page.posts)
         }
@@ -155,6 +170,7 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
             lastUpdated = System.currentTimeMillis(),
             refreshCount = _state.value.refreshCount + 1
         )
+        container.feedCacheStore.save(uid, sorted)
     }
 
     private suspend fun appendPage(page: FeedPage, requestedCursor: String) {

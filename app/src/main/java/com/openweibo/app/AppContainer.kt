@@ -7,6 +7,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.gif.AnimatedImageDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import com.openweibo.app.data.FeedCacheStore
 import com.openweibo.app.data.ImageSaver
 import com.openweibo.app.data.MediaSharer
 import com.openweibo.app.data.PostChange
@@ -39,6 +40,7 @@ class AppContainer(context: Context) {
     val videoSaver = VideoSaver(appContext)
     val mediaSharer = MediaSharer(appContext)
     val updateChecker = UpdateChecker(appContext)
+    val feedCacheStore = FeedCacheStore(appContext)
     val chatApi = WeiboChatApi(
         contentResolver = appContext.contentResolver,
         json = Json { ignoreUnknownKeys = true; isLenient = true }

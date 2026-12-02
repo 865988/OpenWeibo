@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -66,6 +67,7 @@ import java.util.Locale
 fun HotSearchScreen(
     viewModel: HotSearchViewModel,
     onOpenItem: (HotItem) -> Unit,
+    onOpenSearch: () -> Unit,
     onSnackbar: (String) -> Unit,
     onLoginExpired: () -> Unit,
     modifier: Modifier = Modifier
@@ -92,6 +94,12 @@ fun HotSearchScreen(
                 title = "热搜",
                 subtitle = hotSubtitle(state),
                 actions = {
+                    IconAction(
+                        icon = Icons.Outlined.Search,
+                        contentDescription = "搜索微博",
+                        onClick = onOpenSearch,
+                        tint = AppTheme.colors.textDim
+                    )
                     AnimatedVisibility(visible = state.loading || state.refreshing) {
                         Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(

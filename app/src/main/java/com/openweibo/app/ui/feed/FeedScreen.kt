@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -86,6 +87,7 @@ fun FeedScreen(
     onSnackbar: (String) -> Unit,
     onLoginExpired: () -> Unit,
     onCompose: () -> Unit,
+    onOpenSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -133,6 +135,12 @@ fun FeedScreen(
                 title = "时间线",
                 subtitle = subtitleFor(state),
                 actions = {
+                    IconAction(
+                        icon = Icons.Outlined.Search,
+                        contentDescription = "搜索微博",
+                        onClick = onOpenSearch,
+                        tint = AppTheme.colors.textDim
+                    )
                     IconAction(
                         icon = Icons.Outlined.Edit,
                         contentDescription = "发布微博",

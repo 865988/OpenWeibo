@@ -426,8 +426,8 @@ class WeiboChatApi(
 
     private companion object {
         const val MOBILE_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
         const val MAX_IMAGE_BYTES = 10 * 1024 * 1024
     }
 }
