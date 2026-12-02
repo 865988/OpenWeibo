@@ -224,7 +224,13 @@ fun PostDetailScreen(
         viewModel.selectTab(tab)
     }
 
-    BackHandler(enabled = activeSheet == null && !showRepostMenu, onBack = onClose)
+    BackHandler(
+        enabled = activeSheet == null &&
+            !showRepostMenu &&
+            commentMenuTarget == null &&
+            floorRepliesTarget == null,
+        onBack = onClose
+    )
 
     val currentTab by rememberUpdatedState(state.tab)
     val swipeModifier = Modifier.pointerInput(Unit) {

@@ -290,7 +290,7 @@ class PostDetailViewModel(
                 val newItems = when {
                     comment != null && replyTo != null -> {
                         comments.items.map { item ->
-                            if (item.id == replyTo.id) {
+                            if (item.id == replyTo.id || item.replies.any { it.id == replyTo.id }) {
                                 item.copy(
                                     replies = (item.replies + comment).distinctBy { it.id },
                                     replyCount = item.replyCount + 1

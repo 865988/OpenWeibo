@@ -1,0 +1,47 @@
+package com.openweibo.app.data
+
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WeiboParserCommentTest {
+
+    @Test
+    fun parseCommentPage_supportsHotFlowChildArrayData() {
+        val raw = """
+            {
+              "ok": 1,
+              "total_number": 12,
+              "max_id": 987654321,
+              "max_id_type": 0,
+              "data": [
+                {
+                  "id": "1001",
+                  "text": "楼中楼回复内容",
+                  "created_at": "Tue Dec 02 10:00:00 +0800 2026",
+                  "like_count": 5,
+                  "liked": true,
+                  "user": {
+                    "id": 42,
+                    "screen_name": "测试用户",
+                    "profile_image_url": "https://tvax1.sinaimg.cn/test.jpg"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val page = WeiboParser.parseCommentPage(Json.parseToJsonElement(raw))
+        assertEquals(1, page.comments.size)
+        assertEquals("1001", page.comments.first().id)
+        assertEquals("楼中楼回复内容", page.comments.first().text)
+        assertEquals(5, page.comments.first().likeCount)
+        assertTrue(page.comments.first().liked)
+        assertEquals(12, page.total)
+        assertNotNull(page.nextCursor)
+        assertEquals("987654321", page.nextCursor?.maxId)
+        assertTrue(page.hasMore)
+    }
+}

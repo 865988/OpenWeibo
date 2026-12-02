@@ -317,7 +317,10 @@ fun ComposeScreen(
     }
 
     BackHandler {
-        if (!state.publishing) onClose()
+        when {
+            showEmojiPanel -> showEmojiPanel = false
+            !state.publishing -> onClose()
+        }
     }
 
     Box(

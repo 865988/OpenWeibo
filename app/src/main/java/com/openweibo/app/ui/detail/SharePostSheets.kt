@@ -423,6 +423,8 @@ fun ShareComposerSheet(
 
                 val textColorArgb = colors.text.toArgb()
                 val hintColorArgb = colors.textFaint.toArgb()
+                val latestValue by androidx.compose.runtime.rememberUpdatedState(value)
+                val latestOnValueChange by androidx.compose.runtime.rememberUpdatedState(onValueChange)
 
                 AndroidView(
                     modifier = Modifier
@@ -459,8 +461,8 @@ fun ShareComposerSheet(
                                     try {
                                         applyEmojiSpans(this@apply, s)
                                         val current = s.toString()
-                                        if (current != value) {
-                                            onValueChange(current)
+                                        if (current != latestValue) {
+                                            latestOnValueChange(current)
                                         }
                                     } finally {
                                         updating = false

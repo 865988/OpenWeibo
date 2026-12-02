@@ -306,13 +306,20 @@ fun OpenWeiboRoot(
         fun clearAppCache() {
             scope.launch {
                 withContext(Dispatchers.IO) {
+                    var coilCacheDir: File? = null
                     runCatching {
                         val loader = SingletonImageLoader.get(container.appContext)
                         loader.memoryCache?.clear()
+                        coilCacheDir = loader.diskCache?.directory?.toFile()
                         loader.diskCache?.clear()
                     }
                     runCatching {
-                        container.appContext.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                        val skipName = coilCacheDir?.name ?: "image_cache"
+                        container.appContext.cacheDir.listFiles()?.forEach { child ->
+                            if (child.name != skipName) {
+                                child.deleteRecursively()
+                            }
+                        }
                     }
                 }
                 refreshCacheSize()

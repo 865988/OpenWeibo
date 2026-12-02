@@ -244,16 +244,23 @@ object WeiboParser {
     }
 
     fun parseCommentPage(root: JsonElement): CommentPage {
-        val data = (root as? JsonObject)?.get("data").asObjectOrNull()
+        val rootObj = root as? JsonObject
             ?: return CommentPage(emptyList(), null, 0, false)
-        val rawComments = data["data"].asArrayOrNull()
-            ?: data["comments"].asArrayOrNull().orEmpty()
+        val dataElement = rootObj["data"]
+        val dataObj = dataElement.asObjectOrNull()
+        val rawComments = when {
+            dataObj != null -> dataObj["data"].asArrayOrNull()
+                ?: dataObj["comments"].asArrayOrNull().orEmpty()
+            dataElement != null -> dataElement.asArrayOrNull().orEmpty()
+            else -> emptyList()
+        }
+        val metaObj = dataObj ?: rootObj
         val comments = rawComments
             .mapNotNull { element -> element.asObjectOrNull()?.let(::parseComment) }
             .distinctBy { it.id }
-        val total = data.int("total_number")
-        val maxId = data.string("max_id")
-        val maxIdType = data.string("max_id_type").ifBlank { "0" }
+        val total = metaObj.int("total_number")
+        val maxId = metaObj.string("max_id")
+        val maxIdType = metaObj.string("max_id_type").ifBlank { "0" }
         val nextCursor = maxId
             .takeIf { it.isNotBlank() && it != "0" }
             ?.let { CommentCursor(maxId = it, maxIdType = maxIdType) }
