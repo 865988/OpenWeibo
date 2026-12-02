@@ -196,18 +196,20 @@ fun FeedScreen(
         }
     }
 
-    var activeRefreshNotice by remember { mutableStateOf<String?>(null) }
+    var showRefreshNotice by remember { mutableStateOf(false) }
+    var refreshNoticeText by remember { mutableStateOf("") }
     var refreshNoticeToken by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(state.newPostNotice) {
         val notice = state.newPostNotice ?: return@LaunchedEffect
-        activeRefreshNotice = notice
+        refreshNoticeText = notice
+        showRefreshNotice = true
         refreshNoticeToken += 1
         viewModel.consumeNewPostNotice()
     }
     LaunchedEffect(refreshNoticeToken) {
-        if (activeRefreshNotice != null) {
-            kotlinx.coroutines.delay(2000)
-            activeRefreshNotice = null
+        if (refreshNoticeToken > 0 && showRefreshNotice) {
+            kotlinx.coroutines.delay(1000)
+            showRefreshNotice = false
         }
     }
 
@@ -409,27 +411,38 @@ fun FeedScreen(
                 }
 
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = activeRefreshNotice != null && !showGroupDropdown,
-                    enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
-                    exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+                    visible = showRefreshNotice && refreshNoticeText.isNotEmpty() && !showGroupDropdown,
+                    enter = androidx.compose.animation.expandHorizontally(
+                        expandFrom = Alignment.CenterHorizontally,
+                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 220)
+                    ) + fadeIn(
+                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 180)
+                    ),
+                    exit = androidx.compose.animation.shrinkHorizontally(
+                        shrinkTowards = Alignment.CenterHorizontally,
+                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 200)
+                    ) + fadeOut(
+                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 160)
+                    ),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 10.dp)
+                        .padding(top = 8.dp)
                 ) {
-                    activeRefreshNotice?.let { noticeText ->
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(AppTheme.colors.accent.copy(alpha = 0.92f))
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = noticeText,
-                                color = AppTheme.colors.onAccent,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                    androidx.compose.material3.Surface(
+                        shape = CircleShape,
+                        color = AppTheme.colors.accent.copy(alpha = 0.94f),
+                        shadowElevation = 3.dp
+                    ) {
+                        Text(
+                            text = refreshNoticeText,
+                            color = AppTheme.colors.onAccent,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                        )
                     }
                 }
 
