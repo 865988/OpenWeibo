@@ -23,8 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,7 +56,6 @@ import com.openweibo.app.ui.components.MonoLabel
 import com.openweibo.app.ui.components.ScreenHeader
 import com.openweibo.app.ui.components.appPanel
 import com.openweibo.app.ui.theme.AppTheme
-import com.openweibo.app.ui.theme.GeistMono
 import com.openweibo.app.ui.theme.monoStyle
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -286,7 +286,7 @@ private fun HotRow(item: HotItem, onClick: () -> Unit) {
                 topThree -> colors.textDim
                 else -> colors.textFaint
             },
-            fontFamily = GeistMono,
+            fontFamily = FontFamily.Default,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.width(30.dp)
@@ -321,7 +321,7 @@ private fun HotRow(item: HotItem, onClick: () -> Unit) {
         }
         Spacer(Modifier.width(8.dp))
         Icon(
-            imageVector = Icons.Outlined.KeyboardArrowRight,
+            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             contentDescription = null,
             tint = colors.textFaint,
             modifier = Modifier.size(15.dp)

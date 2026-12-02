@@ -51,7 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.openweibo.app.data.Retweet
 import com.openweibo.app.data.TimeUtils
 import com.openweibo.app.data.VideoPreview
@@ -62,7 +62,7 @@ import com.openweibo.app.ui.components.Avatar
 import com.openweibo.app.ui.components.MonoLabel
 import com.openweibo.app.ui.components.appPanel
 import com.openweibo.app.ui.theme.AppTheme
-import com.openweibo.app.ui.theme.Geist
+import androidx.compose.ui.text.font.FontFamily
 import com.openweibo.app.ui.theme.monoStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -376,7 +376,7 @@ private fun ExpandablePostText(
     Text(
         text = displayText,
         color = color,
-        fontFamily = Geist,
+        fontFamily = FontFamily.Default,
         fontSize = fontSize,
         lineHeight = lineHeight,
         maxLines = if (expanded) Int.MAX_VALUE else collapsedMaxLines,
@@ -612,7 +612,7 @@ fun ImageGrid(
                                     Text(
                                         text = "+${images.size - display.size}",
                                         color = Color.White,
-                                        fontFamily = Geist,
+                                        fontFamily = FontFamily.Default,
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Medium
                                     )

@@ -124,6 +124,7 @@ class SessionManager(private val store: SessionStore) {
 
     fun clear() {
         store.clear()
+        WeiboSecurity.clearWebViewSession()
         _session.value = null
     }
 }

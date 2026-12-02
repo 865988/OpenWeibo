@@ -65,7 +65,7 @@ import com.openweibo.app.ui.components.OutlineButton
 import com.openweibo.app.ui.components.appPanel
 import com.openweibo.app.ui.feed.PostCard
 import com.openweibo.app.ui.theme.AppTheme
-import com.openweibo.app.ui.theme.Geist
+import androidx.compose.ui.text.font.FontFamily
 import com.openweibo.app.ui.theme.monoStyle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -263,7 +263,7 @@ private fun ProfileTopBar(
             Text(
                 text = user.screenName,
                 color = colors.text,
-                fontFamily = Geist,
+                fontFamily = FontFamily.Default,
                 fontSize = 17.sp,
                 lineHeight = 22.sp,
                 fontWeight = FontWeight.SemiBold,

@@ -1,7 +1,6 @@
 package com.openweibo.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,7 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarData
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,57 +36,46 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.openweibo.app.ui.theme.AppTheme
-import com.openweibo.app.ui.theme.Geist
-import com.openweibo.app.ui.theme.GeistMono
 import com.openweibo.app.ui.theme.monoStyle
 
-val PanelShape = RoundedCornerShape(16.dp)
-val SmallPanelShape = RoundedCornerShape(11.dp)
+val PanelShape = RoundedCornerShape(20.dp)
+val SmallPanelShape = RoundedCornerShape(14.dp)
 
 @Composable
 fun Modifier.appPanel(
     color: Color = AppTheme.colors.surface,
-    borderColor: Color = AppTheme.colors.border,
+    borderColor: Color = AppTheme.colors.borderSoft,
     shape: Shape = PanelShape
 ): Modifier = this
     .clip(shape)
     .background(color)
-    .border(1.dp, borderColor, shape)
+    .border(0.5.dp, borderColor, shape)
 
 @Composable
-fun BrandMark(size: Dp = 34.dp) {
-    val colors = AppTheme.colors
-    val shape = RoundedCornerShape(size * 0.28f)
+fun BrandMark(size: Dp = 36.dp) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(size * 0.32f)
     Box(
         modifier = Modifier
             .size(size)
             .clip(shape)
-            .background(colors.surfaceAlt)
-            .border(1.dp, colors.border, shape),
+            .background(scheme.primaryContainer),
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = "W",
-            color = colors.text,
-            fontFamily = GeistMono,
-            fontWeight = FontWeight.Medium,
-            fontSize = (size.value * 0.44f).sp,
-            letterSpacing = (-1).sp
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = (-4).dp, y = 4.dp)
-                .size(5.dp)
-                .clip(CircleShape)
-                .background(colors.success)
+            text = "微",
+            color = scheme.onPrimaryContainer,
+            fontFamily = FontFamily.Default,
+            fontWeight = FontWeight.Bold,
+            fontSize = (size.value * 0.48f).sp
         )
     }
 }
@@ -105,7 +94,7 @@ fun Avatar(
             .size(size)
             .clip(shape)
             .background(colors.surfaceAlt)
-            .border(1.dp, colors.borderSoft, shape),
+            .border(0.5.dp, colors.borderSoft, shape),
         contentAlignment = Alignment.Center
     ) {
         Monogram(name, size)
@@ -125,9 +114,9 @@ private fun Monogram(name: String, size: Dp) {
     Text(
         text = name.trim().take(1).ifBlank { "微" },
         color = AppTheme.colors.textDim,
-        fontFamily = GeistMono,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
-        fontSize = (size.value * 0.34f).sp
+        fontSize = (size.value * 0.36f).sp
     )
 }
 
@@ -137,15 +126,15 @@ fun IconAction(
     contentDescription: String?,
     onClick: () -> Unit,
     tint: Color = AppTheme.colors.textDim,
-    iconSize: Dp = 18.dp,
+    iconSize: Dp = 20.dp,
     enabled: Boolean = true
 ) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.35f),
+            .alpha(if (enabled) 1f else 0.38f),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -163,40 +152,11 @@ fun MinimalSwitch(
     onChange: (Boolean) -> Unit,
     enabled: Boolean = true
 ) {
-    val colors = AppTheme.colors
-    val offset by animateDpAsState(
-        targetValue = if (checked) 17.dp else 2.dp,
-        animationSpec = tween(160),
-        label = "switchOffset"
+    Switch(
+        checked = checked,
+        onCheckedChange = onChange,
+        enabled = enabled
     )
-    val background by animateColorAsState(
-        targetValue = if (checked) colors.accent else colors.surfaceAlt,
-        animationSpec = tween(160),
-        label = "switchBackground"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (checked) colors.accent else colors.border,
-        animationSpec = tween(160),
-        label = "switchBorder"
-    )
-    Box(
-        modifier = Modifier
-            .width(37.dp)
-            .height(22.dp)
-            .alpha(if (enabled) 1f else 0.4f)
-            .clip(CircleShape)
-            .background(background)
-            .border(1.dp, borderColor, CircleShape)
-            .clickable(enabled = enabled) { onChange(!checked) }
-    ) {
-        Box(
-            modifier = Modifier
-                .offset(x = offset, y = 1.5.dp)
-                .size(17.dp)
-                .clip(CircleShape)
-                .background(if (checked) colors.onAccent else colors.textFaint)
-        )
-    }
 }
 
 @Composable
@@ -205,21 +165,30 @@ fun FilterPill(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val colors = AppTheme.colors
+    val scheme = MaterialTheme.colorScheme
+    val background by animateColorAsState(
+        targetValue = if (selected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+        animationSpec = tween(180),
+        label = "pillBackground"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+        animationSpec = tween(180),
+        label = "pillContent"
+    )
     Box(
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (selected) colors.accent else colors.surface)
-            .border(1.dp, if (selected) colors.accent else colors.border, CircleShape)
+            .background(background)
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 7.dp)
+            .padding(horizontal = 15.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,
-            color = if (selected) colors.onAccent else colors.textDim,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            fontWeight = FontWeight.Medium
+            color = contentColor,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
         )
     }
 }
@@ -229,12 +198,12 @@ fun MonoLabel(
     text: String,
     color: Color = AppTheme.colors.textFaint,
     modifier: Modifier = Modifier,
-    size: Number = 9.5
+    size: Number = 11
 ) {
     Text(
         text = text,
         modifier = modifier,
-        style = monoStyle(size, letterSpacing = 0.9),
+        style = monoStyle(size, letterSpacing = 0.2),
         color = color,
         maxLines = 1
     )
@@ -244,9 +213,9 @@ fun MonoLabel(
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        modifier = modifier,
-        style = monoStyle(9.5, FontWeight.Medium, 1.1),
-        color = AppTheme.colors.textFaint
+        modifier = modifier.padding(horizontal = 4.dp),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary
     )
 }
 
@@ -260,26 +229,31 @@ fun ScreenHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 8.dp, top = 10.dp, bottom = 7.dp),
+            .padding(start = 20.dp, end = 10.dp, top = 12.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 color = colors.text,
-                fontFamily = Geist,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 18.sp,
-                lineHeight = 23.sp,
-                letterSpacing = (-0.3).sp
+                fontFamily = FontFamily.Default,
+                fontWeight = FontWeight.Bold,
+                fontSize = 21.sp,
+                lineHeight = 26.sp
             )
             if (!subtitle.isNullOrBlank()) {
                 Spacer(Modifier.height(2.dp))
-                MonoLabel(subtitle.uppercase(), size = 8.5)
+                Text(
+                    text = subtitle,
+                    color = colors.textFaint,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1
+                )
             }
         }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
             content = actions
         )
@@ -296,16 +270,18 @@ fun OutlineButton(
     val colors = AppTheme.colors
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+            .height(40.dp)
+            .clip(CircleShape)
+            .border(1.dp, colors.border, CircleShape)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-            .alpha(if (enabled) 1f else 0.45f)
+            .padding(horizontal = 18.dp)
+            .alpha(if (enabled) 1f else 0.45f),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             label,
             color = colors.text,
-            fontSize = 12.5.sp,
+            fontSize = 13.5.sp,
             fontWeight = FontWeight.Medium
         )
     }
@@ -322,28 +298,29 @@ fun PrimaryButton(
     val colors = AppTheme.colors
     Box(
         modifier = modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(11.dp))
+            .height(46.dp)
+            .clip(CircleShape)
             .background(if (enabled && !loading) colors.accent else colors.surfaceAlt)
             .then(
                 if (enabled && !loading) Modifier.clickable(onClick = onClick) else Modifier
-            ),
+            )
+            .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (loading) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(15.dp),
                     color = colors.textDim,
-                    strokeWidth = 1.6.dp
+                    strokeWidth = 1.8.dp
                 )
                 Spacer(Modifier.width(9.dp))
             }
             Text(
                 text = label,
                 color = if (enabled && !loading) colors.onAccent else colors.textFaint,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
             )
         }
     }
@@ -358,41 +335,41 @@ fun EmptyState(
     onAction: (() -> Unit)? = null
 ) {
     val colors = AppTheme.colors
+    val scheme = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 42.dp, vertical = 54.dp),
+            .padding(horizontal = 42.dp, vertical = 56.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .size(52.dp)
+                .size(56.dp)
                 .clip(CircleShape)
-                .background(colors.surfaceAlt)
-                .border(1.dp, colors.borderSoft, CircleShape),
+                .background(scheme.secondaryContainer),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = colors.textDim,
-                modifier = Modifier.size(22.dp)
+                tint = scheme.onSecondaryContainer,
+                modifier = Modifier.size(24.dp)
             )
         }
         Spacer(Modifier.height(18.dp))
         Text(
             text = title,
             color = colors.text,
-            fontSize = 15.sp,
-            lineHeight = 20.sp,
-            fontWeight = FontWeight.Medium
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.SemiBold
         )
         Spacer(Modifier.height(7.dp))
         Text(
             text = body,
             color = colors.textFaint,
-            fontSize = 12.5.sp,
-            lineHeight = 19.sp,
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
             textAlign = TextAlign.Center
         )
         if (actionLabel != null && onAction != null) {
@@ -415,23 +392,24 @@ fun SettingRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 15.dp, vertical = 13.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
                 color = if (danger) colors.danger else colors.text,
-                fontSize = 14.sp,
-                lineHeight = 19.sp
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Medium
             )
             if (!subtitle.isNullOrBlank()) {
                 Spacer(Modifier.height(3.dp))
                 Text(
                     subtitle,
                     color = colors.textFaint,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp
                 )
             }
         }
@@ -448,7 +426,7 @@ fun Hairline(
     Box(
         modifier
             .fillMaxWidth()
-            .height(1.dp)
+            .height(0.5.dp)
             .background(color)
     )
 }
@@ -468,36 +446,35 @@ fun SectionPanel(
 
 @Composable
 fun AppSnackbar(data: SnackbarData) {
-    val colors = AppTheme.colors
-    val shape = RoundedCornerShape(12.dp)
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .clip(shape)
-            .background(colors.surfaceRaised)
-            .border(1.dp, colors.border, shape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .background(scheme.inverseSurface)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = data.visuals.message,
             modifier = Modifier.weight(1f),
-            color = colors.text,
-            fontSize = 12.5.sp,
-            lineHeight = 18.sp
+            color = scheme.inverseOnSurface,
+            fontSize = 13.5.sp,
+            lineHeight = 19.sp
         )
         data.visuals.actionLabel?.let { label ->
             Text(
                 text = label,
                 modifier = Modifier
                     .padding(start = 12.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(CircleShape)
                     .clickable { data.performAction() }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                color = colors.accent,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Medium
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                color = scheme.inversePrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
             )
         }
     }

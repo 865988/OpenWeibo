@@ -48,6 +48,8 @@ class WeiboChatApi(
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .callTimeout(90, TimeUnit.SECONDS)
+        .followSslRedirects(false)
+        .addNetworkInterceptor(WeiboSecurity.credentialScopingNetworkInterceptor())
         .build()
 
     /** `st` is required for write calls; cache it per call chain to avoid refetching. */

@@ -1,4 +1,6 @@
-﻿plugins {
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
@@ -7,23 +9,20 @@
 
 android {
     namespace = "com.openweibo.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.openweibo.app"
-        minSdk = 26
-        targetSdk = 35
-        versionCode = 19
-        versionName = "0.12.2"
-
-        vectorDrawables {
-            useSupportLibrary = true
-        }
+        minSdk = 36
+        targetSdk = 36
+        versionCode = 20
+        versionName = "0.13.0"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -36,12 +35,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
+        buildConfig = false
     }
 
     packaging {
@@ -52,6 +48,12 @@ android {
 
     lint {
         abortOnError = false
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
@@ -73,11 +75,13 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.jsoup)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.coil.compose)
-    implementation(libs.coil.gif)
+    implementation(libs.coil3.compose)
+    implementation(libs.coil3.gif)
+    implementation(libs.coil3.network.okhttp)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.ui)
 
+    testImplementation(libs.junit)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

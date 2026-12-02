@@ -72,7 +72,7 @@ import com.openweibo.app.ui.components.MonoLabel
 import com.openweibo.app.ui.components.ScreenHeader
 import com.openweibo.app.ui.feed.NetworkImage
 import com.openweibo.app.ui.theme.AppTheme
-import com.openweibo.app.ui.theme.Geist
+import androidx.compose.ui.text.font.FontFamily
 import com.openweibo.app.ui.theme.monoStyle
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -358,7 +358,7 @@ private fun MessageBubble(message: ChatMessage, peerAvatar: String) {
                         Text(
                             text = message.text,
                             color = if (outgoing) colors.text else colors.textDim,
-                            fontFamily = Geist,
+                            fontFamily = FontFamily.Default,
                             fontSize = 13.5.sp,
                             lineHeight = 20.sp
                         )
@@ -427,7 +427,7 @@ private fun ChatComposer(
                 onValueChange = onValueChange,
                 textStyle = TextStyle(
                     color = colors.text,
-                    fontFamily = Geist,
+                    fontFamily = FontFamily.Default,
                     fontSize = 13.5.sp,
                     lineHeight = 19.sp
                 ),

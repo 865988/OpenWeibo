@@ -1,20 +1,14 @@
 package com.openweibo.app.data
 
-import android.Manifest
 import android.content.ContentValues
 import android.content.Context
-import android.content.pm.PackageManager
-import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -30,16 +24,9 @@ class VideoSaver(private val context: Context) {
         .readTimeout(90, TimeUnit.SECONDS)
         .callTimeout(0, TimeUnit.MILLISECONDS)
         .followRedirects(true)
-        .followSslRedirects(true)
+        .followSslRedirects(false)
+        .addNetworkInterceptor(WeiboSecurity.credentialScopingNetworkInterceptor())
         .build()
-
-    fun hasStoragePermission(): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return true
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.WRITE_EXTERNAL_STORAGE
-        ) == PackageManager.PERMISSION_GRANTED
-    }
 
     suspend fun saveVideo(
         stream: VideoStream,
@@ -47,9 +34,6 @@ class VideoSaver(private val context: Context) {
         cookies: String,
         onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> }
     ): String = withContext(Dispatchers.IO) {
-        if (!hasStoragePermission()) {
-            throw IOException("没有存储权限，无法保存视频")
-        }
         if (stream.isHls) {
             throw IOException("HLS 流暂不支持直接下载，请切换到 MP4 清晰度")
         }
@@ -64,7 +48,7 @@ class VideoSaver(private val context: Context) {
             .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
             .header("Referer", "https://weibo.com/")
             .apply {
-                if (cookies.isNotBlank()) {
+                if (cookies.isNotBlank() && WeiboSecurity.isTrustedWeiboCookieUrl(url)) {
                     header("Cookie", cookies.replace("\r", "").replace("\n", ""))
                 }
             }
@@ -74,38 +58,20 @@ class VideoSaver(private val context: Context) {
             if (!response.isSuccessful) {
                 throw IOException("下载视频失败 (${response.code})")
             }
-            val body = response.body ?: throw IOException("视频内容为空")
+            val body = response.body
             val contentType = body.contentType()?.toString()?.lowercase(Locale.US).orEmpty()
             if (contentType.contains("mpegurl") || contentType.startsWith("text/")) {
                 throw IOException("当前清晰度是 HLS 流，暂不支持直接保存")
             }
             val fileName = buildFileName(title, stream)
             val total = body.contentLength()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                saveToMediaStore(
-                    fileName = fileName,
-                    mime = if (contentType.contains("webm")) "video/webm" else "video/mp4",
-                    input = body.byteStream(),
-                    total = total,
-                    onProgress = onProgress
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-                val folder = File(base, "OpenWeibo").apply { mkdirs() }
-                val file = uniqueFile(folder, fileName)
-                file.outputStream().use { output ->
-                    body.byteStream().use { input ->
-                        copyWithProgress(input, output, total, onProgress)
-                    }
-                }
-                MediaScannerConnection.scanFile(
-                    context,
-                    arrayOf(file.absolutePath),
-                    arrayOf("video/mp4"),
-                    null
-                )
-            }
+            saveToMediaStore(
+                fileName = fileName,
+                mime = if (contentType.contains("webm")) "video/webm" else "video/mp4",
+                input = body.byteStream(),
+                total = total,
+                onProgress = onProgress
+            )
             fileName
         }
     }
@@ -183,23 +149,9 @@ class VideoSaver(private val context: Context) {
         return "OpenWeibo_${safeTitle}_${quality}_${stamp}_$millis.mp4"
     }
 
-    private fun uniqueFile(folder: File, name: String): File {
-        var candidate = File(folder, name)
-        if (!candidate.exists()) return candidate
-        val dot = name.lastIndexOf('.')
-        val base = if (dot > 0) name.substring(0, dot) else name
-        val extension = if (dot > 0) name.substring(dot) else ""
-        var count = 2
-        while (candidate.exists()) {
-            candidate = File(folder, "${base}_$count$extension")
-            count++
-        }
-        return candidate
-    }
-
     companion object {
         private const val MOBILE_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
     }
 }

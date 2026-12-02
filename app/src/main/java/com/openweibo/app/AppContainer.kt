@@ -2,17 +2,18 @@ package com.openweibo.app
 
 import android.app.Application
 import android.content.Context
-import android.os.Build
-import coil.ImageLoader
-import coil.ImageLoaderFactory
-import coil.decode.GifDecoder
-import coil.decode.ImageDecoderDecoder
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.gif.AnimatedImageDecoder
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.openweibo.app.data.ImageSaver
 import com.openweibo.app.data.MediaSharer
 import com.openweibo.app.data.PostChange
 import com.openweibo.app.data.SessionManager
 import com.openweibo.app.data.SessionStore
 import com.openweibo.app.data.SettingsStore
+import com.openweibo.app.data.UpdateChecker
 import com.openweibo.app.data.VideoSaver
 import com.openweibo.app.data.WeiboApi
 import com.openweibo.app.data.WeiboChatApi
@@ -20,6 +21,8 @@ import com.openweibo.app.data.WeiboNotificationApi
 import com.openweibo.app.data.WeiboParser
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Context) {
     val appContext = context.applicationContext
@@ -35,6 +38,7 @@ class AppContainer(context: Context) {
     val imageSaver = ImageSaver(appContext)
     val videoSaver = VideoSaver(appContext)
     val mediaSharer = MediaSharer(appContext)
+    val updateChecker = UpdateChecker(appContext)
     val chatApi = WeiboChatApi(
         contentResolver = appContext.contentResolver,
         json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -45,7 +49,7 @@ class AppContainer(context: Context) {
     )
 }
 
-class OpenWeiboApp : Application(), ImageLoaderFactory {
+class OpenWeiboApp : Application(), SingletonImageLoader.Factory {
     lateinit var container: AppContainer
         private set
 
@@ -54,14 +58,21 @@ class OpenWeiboApp : Application(), ImageLoaderFactory {
         container = AppContainer(this)
     }
 
-    override fun newImageLoader(): ImageLoader {
-        return ImageLoader.Builder(this)
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        return ImageLoader.Builder(context)
             .components {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    add(ImageDecoderDecoder.Factory())
-                } else {
-                    add(GifDecoder.Factory())
-                }
+                add(AnimatedImageDecoder.Factory())
+                add(
+                    OkHttpNetworkFetcherFactory(
+                        callFactory = {
+                            OkHttpClient.Builder()
+                                .connectTimeout(20, TimeUnit.SECONDS)
+                                .readTimeout(30, TimeUnit.SECONDS)
+                                .followSslRedirects(false)
+                                .build()
+                        }
+                    )
+                )
             }
             .build()
     }

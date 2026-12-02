@@ -87,7 +87,7 @@ import com.openweibo.app.ui.components.PrimaryButton
 import com.openweibo.app.ui.components.appPanel
 import com.openweibo.app.ui.feed.PostCard
 import com.openweibo.app.ui.theme.AppTheme
-import com.openweibo.app.ui.theme.Geist
+import androidx.compose.ui.text.font.FontFamily
 import com.openweibo.app.ui.theme.monoStyle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -607,7 +607,7 @@ private fun CommentRow(comment: WeiboComment, onOpenUser: (WeiboUser) -> Unit) {
                 Text(
                     text = comment.text,
                     color = colors.text,
-                    fontFamily = Geist,
+                    fontFamily = FontFamily.Default,
                     fontSize = 13.sp,
                     lineHeight = 20.sp
                 )
@@ -677,7 +677,7 @@ private fun RepostRow(repost: WeiboRepost, onOpenUser: (WeiboUser) -> Unit) {
             Text(
                 text = repost.text.ifBlank { "转发微博" },
                 color = if (repost.text.isBlank()) colors.textFaint else colors.text,
-                fontFamily = Geist,
+                fontFamily = FontFamily.Default,
                 fontSize = 13.sp,
                 lineHeight = 20.sp
             )
@@ -838,7 +838,7 @@ private fun CommentComposer(
                     color = colors.text,
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
-                    fontFamily = Geist
+                    fontFamily = FontFamily.Default
                 ),
                 cursorBrush = SolidColor(colors.text),
                 maxLines = 4,
@@ -995,7 +995,7 @@ private fun RepostDialog(
                         color = colors.text,
                         fontSize = 13.sp,
                         lineHeight = 20.sp,
-                        fontFamily = Geist
+                        fontFamily = FontFamily.Default
                     ),
                     cursorBrush = SolidColor(colors.text),
                     maxLines = 4,

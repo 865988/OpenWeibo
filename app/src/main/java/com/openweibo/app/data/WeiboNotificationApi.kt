@@ -1,4 +1,4 @@
-﻿package com.openweibo.app.data
+package com.openweibo.app.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,6 +36,8 @@ class WeiboNotificationApi(
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .callTimeout(90, TimeUnit.SECONDS)
+        .followSslRedirects(false)
+        .addNetworkInterceptor(WeiboSecurity.credentialScopingNetworkInterceptor())
         .build()
 
     suspend fun fetch(

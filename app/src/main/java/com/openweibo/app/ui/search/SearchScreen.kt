@@ -64,7 +64,7 @@ import com.openweibo.app.ui.components.MonoLabel
 import com.openweibo.app.ui.components.appPanel
 import com.openweibo.app.ui.feed.PostCard
 import com.openweibo.app.ui.theme.AppTheme
-import com.openweibo.app.ui.theme.Geist
+import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -293,7 +293,7 @@ private fun SearchTopBar(
             Text(
                 text = query.ifBlank { "热搜" },
                 color = colors.text,
-                fontFamily = Geist,
+                fontFamily = FontFamily.Default,
                 fontSize = 17.sp,
                 lineHeight = 22.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -352,7 +352,7 @@ private fun SearchSummary(query: String, postCount: Int) {
             Text(
                 text = query,
                 color = colors.text,
-                fontFamily = Geist,
+                fontFamily = FontFamily.Default,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,

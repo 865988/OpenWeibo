@@ -1,22 +1,22 @@
 package com.openweibo.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.openweibo.app.R
 
 @Immutable
 data class AppPalette(
@@ -40,49 +40,49 @@ data class AppPalette(
     val scrim: Color
 )
 
-val OpenPalette = AppPalette(
-    bg = Color(0xFF080809),
-    chrome = Color(0xFF0C0C0E),
-    surface = Color(0xFF121214),
-    surfaceAlt = Color(0xFF18181B),
-    surfaceRaised = Color(0xFF1D1D21),
-    border = Color(0xFF2A2A2F),
-    borderSoft = Color(0xFF1D1D21),
-    text = Color(0xFFF0F0F1),
-    textDim = Color(0xFFA2A2A9),
-    textFaint = Color(0xFF6C6C74),
-    accent = Color(0xFFF0F0F1),
-    onAccent = Color(0xFF080809),
-    success = Color(0xFF8BE28B),
-    danger = Color(0xFFFF7474),
-    dangerSoft = Color(0xFF2A1717),
-    onDanger = Color(0xFF210808),
-    highlight = Color(0xFFF2B95C),
-    scrim = Color(0xE6000000)
+private val FallbackDarkPalette = AppPalette(
+    bg = Color(0xFF101318),
+    chrome = Color(0xFF151920),
+    surface = Color(0xFF1A1F28),
+    surfaceAlt = Color(0xFF222834),
+    surfaceRaised = Color(0xFF282F3D),
+    border = Color(0xFF333C4B),
+    borderSoft = Color(0xFF242B37),
+    text = Color(0xFFE6ECF5),
+    textDim = Color(0xFFAAB4C4),
+    textFaint = Color(0xFF7B8698),
+    accent = Color(0xFF8AB4F8),
+    onAccent = Color(0xFF0A254E),
+    success = Color(0xFF7ED99A),
+    danger = Color(0xFFFFB4AB),
+    dangerSoft = Color(0xFF4F1D1B),
+    onDanger = Color(0xFF690005),
+    highlight = Color(0xFFF6C26B),
+    scrim = Color(0xB3000000)
 )
 
-val LightPalette = AppPalette(
-    bg = Color(0xFFF6F6F3),
-    chrome = Color(0xFFEDEDE8),
-    surface = Color(0xFFFFFFFF),
-    surfaceAlt = Color(0xFFF1F1EC),
-    surfaceRaised = Color(0xFFFFFFFF),
-    border = Color(0xFFD6D6CF),
-    borderSoft = Color(0xFFE5E5DE),
-    text = Color(0xFF171719),
-    textDim = Color(0xFF55555B),
-    textFaint = Color(0xFF85858C),
-    accent = Color(0xFF171719),
-    onAccent = Color(0xFFFAFAF7),
-    success = Color(0xFF2F8F46),
-    danger = Color(0xFFC63B3B),
-    dangerSoft = Color(0xFFFBE7E7),
-    onDanger = Color(0xFFFFFFFF),
-    highlight = Color(0xFF9A6200),
-    scrim = Color(0x99000000)
+private fun ColorScheme.toAppPalette(darkTheme: Boolean): AppPalette = AppPalette(
+    bg = background,
+    chrome = surfaceContainerLow,
+    surface = surfaceContainer,
+    surfaceAlt = surfaceContainerHigh,
+    surfaceRaised = surfaceContainerHighest,
+    border = outlineVariant,
+    borderSoft = outlineVariant.copy(alpha = if (darkTheme) 0.55f else 0.7f),
+    text = onSurface,
+    textDim = onSurfaceVariant,
+    textFaint = onSurfaceVariant.copy(alpha = 0.72f),
+    accent = primary,
+    onAccent = onPrimary,
+    success = if (darkTheme) Color(0xFF7ED99A) else Color(0xFF1F7A3E),
+    danger = error,
+    dangerSoft = errorContainer,
+    onDanger = onError,
+    highlight = tertiary,
+    scrim = scrim.copy(alpha = if (darkTheme) 0.72f else 0.45f)
 )
 
-val LocalPalette = staticCompositionLocalOf { OpenPalette }
+val LocalPalette = staticCompositionLocalOf { FallbackDarkPalette }
 
 object AppTheme {
     val colors: AppPalette
@@ -90,107 +90,94 @@ object AppTheme {
         get() = LocalPalette.current
 }
 
-val Geist = FontFamily(
-    Font(R.font.geist, FontWeight.Normal),
-    Font(R.font.geist, FontWeight.Medium),
-    Font(R.font.geist, FontWeight.SemiBold)
-)
-
-val GeistMono = FontFamily(
-    Font(R.font.geist_mono, FontWeight.Normal),
-    Font(R.font.geist_mono, FontWeight.Medium)
-)
-
 val AppTypography = Typography(
     displaySmall = TextStyle(
-        fontFamily = Geist,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
         fontSize = 30.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.9).sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = Geist,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.5).sp
-    ),
-    headlineSmall = TextStyle(
-        fontFamily = Geist,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 21.sp,
-        lineHeight = 27.sp,
+        lineHeight = 38.sp,
         letterSpacing = (-0.4).sp
     ),
-    titleLarge = TextStyle(
-        fontFamily = Geist,
+    headlineMedium = TextStyle(
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp,
-        lineHeight = 23.sp,
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
         letterSpacing = (-0.2).sp
     ),
+    headlineSmall = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 21.sp,
+        lineHeight = 28.sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp
+    ),
     titleMedium = TextStyle(
-        fontFamily = Geist,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
-        fontSize = 15.sp,
+        fontSize = 15.5.sp,
         lineHeight = 22.sp
     ),
     titleSmall = TextStyle(
-        fontFamily = Geist,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
-        fontSize = 13.5.sp,
-        lineHeight = 19.sp
+        fontSize = 14.sp,
+        lineHeight = 20.sp
     ),
     bodyLarge = TextStyle(
-        fontFamily = Geist,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 23.5.sp,
-        letterSpacing = 0.05.sp
+        fontSize = 15.5.sp,
+        lineHeight = 24.sp
     ),
     bodyMedium = TextStyle(
-        fontFamily = Geist,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
+        fontSize = 13.5.sp,
         lineHeight = 20.sp
     ),
     bodySmall = TextStyle(
-        fontFamily = Geist,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 17.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = Geist,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
+        fontSize = 13.5.sp,
         lineHeight = 18.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = Geist,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 15.sp
+        fontSize = 11.5.sp,
+        lineHeight = 16.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = GeistMono,
+        fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.7.sp
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        fontFeatureSettings = "tnum"
     )
 )
 
 fun monoStyle(
-    size: Number = 10,
+    size: Number = 11,
     weight: FontWeight = FontWeight.Medium,
-    letterSpacing: Double = 0.6
+    letterSpacing: Double = 0.2
 ): TextStyle = TextStyle(
-    fontFamily = GeistMono,
+    fontFamily = FontFamily.Default,
     fontWeight = weight,
     fontSize = size.toFloat().sp,
-    letterSpacing = letterSpacing.sp
+    letterSpacing = letterSpacing.sp,
+    fontFeatureSettings = "tnum"
 )
 
 @Composable
@@ -198,48 +185,13 @@ fun OpenWeiboTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val palette = if (darkTheme) OpenPalette else LightPalette
+    val context = LocalContext.current
     val scheme = if (darkTheme) {
-        darkColorScheme(
-            primary = palette.accent,
-            onPrimary = palette.onAccent,
-            primaryContainer = palette.surfaceRaised,
-            onPrimaryContainer = palette.text,
-            secondary = palette.textDim,
-            onSecondary = palette.onAccent,
-            background = palette.bg,
-            onBackground = palette.text,
-            surface = palette.surface,
-            onSurface = palette.text,
-            surfaceVariant = palette.surfaceAlt,
-            onSurfaceVariant = palette.textDim,
-            outline = palette.border,
-            outlineVariant = palette.borderSoft,
-            error = palette.danger,
-            onError = palette.onDanger,
-            scrim = palette.scrim
-        )
+        dynamicDarkColorScheme(context)
     } else {
-        lightColorScheme(
-            primary = palette.accent,
-            onPrimary = palette.onAccent,
-            primaryContainer = palette.surfaceRaised,
-            onPrimaryContainer = palette.text,
-            secondary = palette.textDim,
-            onSecondary = palette.onAccent,
-            background = palette.bg,
-            onBackground = palette.text,
-            surface = palette.surface,
-            onSurface = palette.text,
-            surfaceVariant = palette.surfaceAlt,
-            onSurfaceVariant = palette.textDim,
-            outline = palette.border,
-            outlineVariant = palette.borderSoft,
-            error = palette.danger,
-            onError = palette.onDanger,
-            scrim = palette.scrim
-        )
+        dynamicLightColorScheme(context)
     }
+    val palette = scheme.toAppPalette(darkTheme)
 
     CompositionLocalProvider(LocalPalette provides palette) {
         MaterialTheme(

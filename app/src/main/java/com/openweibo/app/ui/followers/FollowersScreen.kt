@@ -55,7 +55,7 @@ import com.openweibo.app.ui.components.MonoLabel
 import com.openweibo.app.ui.components.OutlineButton
 import com.openweibo.app.ui.components.appPanel
 import com.openweibo.app.ui.theme.AppTheme
-import com.openweibo.app.ui.theme.Geist
+import androidx.compose.ui.text.font.FontFamily
 import com.openweibo.app.ui.theme.monoStyle
 
 @Composable
@@ -313,7 +313,7 @@ private fun UserRow(user: WeiboUser, onClick: () -> Unit) {
                 Text(
                     text = user.screenName,
                     color = colors.text,
-                    fontFamily = Geist,
+                    fontFamily = FontFamily.Default,
                     fontSize = 14.sp,
                     lineHeight = 19.sp,
                     fontWeight = FontWeight.Medium,

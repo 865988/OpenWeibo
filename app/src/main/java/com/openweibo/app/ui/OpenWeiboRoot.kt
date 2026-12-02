@@ -1,14 +1,10 @@
 package com.openweibo.app.ui
 
-import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,13 +32,18 @@ import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Whatshot
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +72,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.openweibo.app.AppContainer
+import com.openweibo.app.data.AppUpdate
 import com.openweibo.app.data.AuthenticationException
 import com.openweibo.app.data.EditablePost
 import com.openweibo.app.data.HotItem
@@ -78,6 +80,7 @@ import com.openweibo.app.data.PostChange
 import com.openweibo.app.data.SaveResult
 import com.openweibo.app.data.Session
 import com.openweibo.app.data.ThemeMode
+import com.openweibo.app.data.UpdateCheckResult
 import com.openweibo.app.data.VideoPreview
 import com.openweibo.app.data.VideoStream
 import com.openweibo.app.data.WeiboImage
@@ -191,10 +194,8 @@ fun OpenWeiboRoot(container: AppContainer) {
         var saving by remember { mutableStateOf(false) }
         var saveDone by remember { mutableIntStateOf(0) }
         var saveTotal by remember { mutableIntStateOf(0) }
-        var pendingSave by remember { mutableStateOf<Pair<String, List<WeiboImage>>?>(null) }
         var videoSaving by remember { mutableStateOf(false) }
         var videoSaveProgress by remember { mutableFloatStateOf(-1f) }
-        var pendingVideoSave by remember { mutableStateOf<VideoSaveRequest?>(null) }
         var feedRefreshToken by remember { mutableIntStateOf(0) }
         var manageTarget by remember { mutableStateOf<WeiboPost?>(null) }
         var deleteTarget by remember { mutableStateOf<WeiboPost?>(null) }
@@ -202,6 +203,9 @@ fun OpenWeiboRoot(container: AppContainer) {
         var preparingEdit by remember { mutableStateOf(false) }
         var sharing by remember { mutableStateOf(false) }
         var pendingMessageUser by remember { mutableStateOf<WeiboUser?>(null) }
+        var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+        var checkingUpdate by remember { mutableStateOf(false) }
+        val currentVersion = remember { container.updateChecker.currentVersionName() }
 
         fun notify(message: String, long: Boolean = false) {
             if (message.isBlank()) return
@@ -212,6 +216,30 @@ fun OpenWeiboRoot(container: AppContainer) {
                     duration = if (long) SnackbarDuration.Long else SnackbarDuration.Short
                 )
             }
+        }
+
+        fun checkForUpdates(manual: Boolean) {
+            if (checkingUpdate) return
+            checkingUpdate = true
+            scope.launch {
+                try {
+                    when (val result = container.updateChecker.checkForUpdate()) {
+                        is UpdateCheckResult.Available -> availableUpdate = result.update
+                        is UpdateCheckResult.UpToDate -> {
+                            if (manual) notify("当前已是最新版本 v${result.currentVersion}")
+                        }
+                        is UpdateCheckResult.Failed -> {
+                            if (manual) notify(result.message)
+                        }
+                    }
+                } finally {
+                    checkingUpdate = false
+                }
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            checkForUpdates(manual = false)
         }
 
         fun closeOverlays() {
@@ -293,30 +321,8 @@ fun OpenWeiboRoot(container: AppContainer) {
             }
         }
 
-        val permissionLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestPermission()
-        ) { granted ->
-            val pendingImages = pendingSave
-            val pendingVideo = pendingVideoSave
-            pendingSave = null
-            pendingVideoSave = null
-            when {
-                granted && pendingImages != null -> startSave(pendingImages.first, pendingImages.second)
-                granted && pendingVideo != null -> startVideoSave(pendingVideo)
-                !granted && pendingImages != null -> notify("没有存储权限，无法保存原图")
-                !granted && pendingVideo != null -> notify("没有存储权限，无法保存视频")
-            }
-        }
-
         fun performSave(postId: String, images: List<WeiboImage>) {
             if (images.isEmpty()) return
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-                !container.imageSaver.hasStoragePermission()
-            ) {
-                pendingSave = postId to images
-                permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                return
-            }
             startSave(postId, images)
         }
 
@@ -329,15 +335,7 @@ fun OpenWeiboRoot(container: AppContainer) {
                 notify("正在下载视频，请稍候")
                 return
             }
-            val request = VideoSaveRequest(stream = stream, title = title, cookies = cookies)
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-                !container.videoSaver.hasStoragePermission()
-            ) {
-                pendingVideoSave = request
-                permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                return
-            }
-            startVideoSave(request)
+            startVideoSave(VideoSaveRequest(stream = stream, title = title, cookies = cookies))
         }
 
         fun openViewer(
@@ -618,7 +616,10 @@ fun OpenWeiboRoot(container: AppContainer) {
                     },
                     pendingMessageTarget = pendingMessageUser,
                     onPendingMessageConsumed = { pendingMessageUser = null },
-                    onOpenUserByUid = ::openUserByUid
+                    onOpenUserByUid = ::openUserByUid,
+                    currentVersion = currentVersion,
+                    checkingUpdate = checkingUpdate,
+                    onCheckUpdate = { checkForUpdates(manual = true) }
                 )
 
                 overlays.forEach { entry ->
@@ -866,6 +867,53 @@ fun OpenWeiboRoot(container: AppContainer) {
                 )
             }
 
+            availableUpdate?.let { update ->
+                AlertDialog(
+                    onDismissRequest = { availableUpdate = null },
+                    title = {
+                        Text(
+                            text = "发现新版本 v${update.latestVersion}",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    text = {
+                        Column {
+                            Text(
+                                text = "当前版本：v${update.currentVersion}",
+                                color = colors.textFaint,
+                                fontSize = 12.5.sp
+                            )
+                            if (update.releaseNotes.isNotBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = update.releaseNotes.take(400),
+                                    color = colors.textDim,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                availableUpdate = null
+                                if (!container.updateChecker.openDownloadInBrowser(update.downloadUrl)) {
+                                    notify("无法打开浏览器，请手动访问 GitHub Releases 下载")
+                                }
+                            }
+                        ) {
+                            Text("浏览器下载")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { availableUpdate = null }) {
+                            Text("暂不更新")
+                        }
+                    }
+                )
+            }
+
             AnimatedVisibility(
                 visible = saving,
                 modifier = Modifier
@@ -915,7 +963,10 @@ private fun MainScaffold(
     onLogout: () -> Unit,
     pendingMessageTarget: WeiboUser?,
     onPendingMessageConsumed: () -> Unit,
-    onOpenUserByUid: (String) -> Unit
+    onOpenUserByUid: (String) -> Unit,
+    currentVersion: String,
+    checkingUpdate: Boolean,
+    onCheckUpdate: () -> Unit
 ) {
     val colors = AppTheme.colors
     var tab by rememberSaveable { mutableStateOf(MainTab.Timeline) }
@@ -1051,6 +1102,9 @@ private fun MainScaffold(
                 MainTab.Account -> AccountScreen(
                     session = session,
                     themeMode = themeMode,
+                    currentVersion = currentVersion,
+                    checkingUpdate = checkingUpdate,
+                    onCheckUpdate = onCheckUpdate,
                     onThemeModeChange = onThemeModeChange,
                     onOpenProfile = { onOpenUser(session.toWeiboUser()) },
                     onOpenFollowers = onOpenFollowers,
@@ -1068,67 +1122,44 @@ private fun MainBottomBar(
     onSelect: (MainTab) -> Unit,
     onTimelineDoubleTap: () -> Unit
 ) {
-    val colors = AppTheme.colors
     var lastTimelineTapAt by remember { mutableLongStateOf(0L) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.chrome)
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp
     ) {
-        Hairline()
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            MainTab.entries.forEach { tab ->
-                val active = tab == selected
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable {
-                            if (tab == MainTab.Timeline) {
-                                val now = SystemClock.elapsedRealtime()
-                                if (lastTimelineTapAt > 0L && now - lastTimelineTapAt <= 350L) {
-                                    lastTimelineTapAt = 0L
-                                    onTimelineDoubleTap()
-                                } else {
-                                    lastTimelineTapAt = now
-                                }
-                            } else {
-                                lastTimelineTapAt = 0L
-                            }
-                            onSelect(tab)
+        MainTab.entries.forEach { tab ->
+            val active = tab == selected
+            NavigationBarItem(
+                selected = active,
+                onClick = {
+                    if (tab == MainTab.Timeline) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (lastTimelineTapAt > 0L && now - lastTimelineTapAt <= 350L) {
+                            lastTimelineTapAt = 0L
+                            onTimelineDoubleTap()
+                        } else {
+                            lastTimelineTapAt = now
                         }
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                    } else {
+                        lastTimelineTapAt = 0L
+                    }
+                    onSelect(tab)
+                },
+                icon = {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
-                        tint = if (active) colors.text else colors.textFaint,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(Modifier.height(2.dp))
+                },
+                label = {
                     Text(
                         text = tab.label,
-                        color = if (active) colors.text else colors.textFaint,
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(3.dp)
-                            .clip(CircleShape)
-                            .background(if (active) colors.success else Color.Transparent)
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
                     )
                 }
-            }
+            )
         }
     }
 }
@@ -1140,20 +1171,20 @@ private fun SavingIndicator(done: Int, total: Int) {
         modifier = Modifier
             .clip(CircleShape)
             .background(colors.surfaceRaised)
-            .border(1.dp, colors.border, CircleShape)
-            .padding(horizontal = 13.dp, vertical = 8.dp),
+            .border(0.5.dp, colors.border, CircleShape)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CircularProgressIndicator(
-            modifier = Modifier.size(12.dp),
-            color = colors.textDim,
-            strokeWidth = 1.4.dp
+            modifier = Modifier.size(13.dp),
+            color = colors.accent,
+            strokeWidth = 1.6.dp
         )
         Spacer(Modifier.size(8.dp))
         Text(
-            text = "SAVING ORIGINALS",
-            style = monoStyle(8.5, letterSpacing = 0.7),
-            color = colors.textDim
+            text = "正在保存原图",
+            style = monoStyle(11.5, letterSpacing = 0.2),
+            color = colors.text
         )
         if (total > 0) {
             Spacer(Modifier.size(9.dp))

@@ -71,11 +71,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.openweibo.app.data.ScopedCookieHttpDataSource
 import com.openweibo.app.data.TimeUtils
 import com.openweibo.app.data.VideoPreview
 import com.openweibo.app.data.VideoStream
@@ -123,15 +123,10 @@ fun VideoPlayerScreen(
     val currentStream = video.streams.getOrNull(streamIndex)
 
     val exoPlayer = remember(video) {
-        val headers = buildMap {
-            put("Referer", "https://weibo.com/")
-            put("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-            if (cookies.isNotBlank()) put("Cookie", cookies.replace("\r", "").replace("\n", ""))
-        }
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(VIDEO_USER_AGENT)
-            .setDefaultRequestProperties(headers)
-            .setAllowCrossProtocolRedirects(true)
+        val dataSourceFactory = ScopedCookieHttpDataSource.Factory(
+            userAgent = VIDEO_USER_AGENT,
+            cookies = cookies
+        )
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()

@@ -749,11 +749,8 @@ class WeiboApi(
         }
         val videoUrls = dispatchObject["data"].asObject()?.get("video").asObject()
             ?: throw WeiboApiException(-1, "视频上传通道暂时不可用，请稍后重试")
-        val initUrl = videoUrls.stringValue("init_url")
-        val uploadUrl = videoUrls.stringValue("upload_url")
-        if (initUrl.isBlank() || uploadUrl.isBlank()) {
-            throw WeiboApiException(-1, "视频上传通道暂时不可用，请稍后重试")
-        }
+        val initUrl = requireTrustedWeiboUploadUrl(videoUrls.stringValue("init_url"))
+        val uploadUrl = requireTrustedWeiboUploadUrl(videoUrls.stringValue("upload_url"))
 
         val sessionId = UUID.randomUUID().toString().replace("-", "")
         val initBoundary = "----OpenWeibo$sessionId"
@@ -848,8 +845,9 @@ class WeiboApi(
             }
         }
 
-        val checkUrl = videoUrls.stringValue("check_url")
-        if (checkUrl.isNotBlank()) {
+        val rawCheckUrl = videoUrls.stringValue("check_url")
+        if (rawCheckUrl.isNotBlank()) {
+            val checkUrl = requireTrustedWeiboUploadUrl(rawCheckUrl)
             val checkFields = listOf(
                 "source" to DESKTOP_UPLOAD_SOURCE,
                 "upload_id" to uploadId,
@@ -1094,6 +1092,23 @@ class WeiboApi(
         } catch (_: IOException) {
             cookies
         }
+    }
+
+    private fun requireTrustedWeiboUploadUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) {
+            throw WeiboApiException(-1, "视频上传通道暂时不可用，请稍后重试")
+        }
+        val absolute = when {
+            trimmed.startsWith("https://") -> trimmed
+            trimmed.startsWith("//") -> "https:$trimmed"
+            trimmed.startsWith("/") -> "https://weibo.com$trimmed"
+            else -> throw WeiboApiException(-1, "视频上传地址不安全，已拦截")
+        }
+        if (!WeiboSecurity.isTrustedWeiboCookieUrl(absolute)) {
+            throw WeiboApiException(-1, "视频上传地址域名不受信任，已拦截")
+        }
+        return absolute
     }
 
     private fun appendQuery(url: String, params: List<Pair<String, String>>): String {
@@ -1397,6 +1412,8 @@ class WeiboApi(
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .callTimeout(45, TimeUnit.SECONDS)
+            .followSslRedirects(false)
+            .addNetworkInterceptor(WeiboSecurity.credentialScopingNetworkInterceptor())
             .build()
     }
 }

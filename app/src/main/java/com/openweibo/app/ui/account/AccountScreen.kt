@@ -1,4 +1,4 @@
-﻿package com.openweibo.app.ui.account
+package com.openweibo.app.ui.account
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -61,6 +61,9 @@ import com.openweibo.app.ui.theme.monoStyle
 fun AccountScreen(
     session: Session,
     themeMode: ThemeMode,
+    currentVersion: String,
+    checkingUpdate: Boolean,
+    onCheckUpdate: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenFollowers: () -> Unit,
@@ -80,7 +83,7 @@ fun AccountScreen(
         ) {
             ScreenHeader(
                 title = "我的",
-                subtitle = "ACCOUNT / LOCAL SESSION"
+                subtitle = "账号与外观设置"
             )
             Hairline()
             Column(
@@ -96,7 +99,7 @@ fun AccountScreen(
                     onOpenFollowing = onOpenFollowing
                 )
                 Spacer(Modifier.height(22.dp))
-                SectionLabel("SYSTEM")
+                SectionLabel("外观与阅读")
                 Spacer(Modifier.height(8.dp))
                 Column(
                     modifier = Modifier
@@ -105,7 +108,7 @@ fun AccountScreen(
                 ) {
                     SettingRow(
                         title = "深色模式",
-                        subtitle = "选择界面外观，修改后立即生效并保存在本机",
+                        subtitle = "支持 Android 16 动态取色，切换后立即生效",
                         trailing = { ValueTag(themeModeLabel(themeMode)) }
                     )
                     Hairline()
@@ -138,24 +141,24 @@ fun AccountScreen(
                     SettingRow(
                         title = "信息流排序",
                         subtitle = "严格按微博发布时间倒序合并，不插入推荐内容",
-                        trailing = { ValueTag("LATEST ↓") }
+                        trailing = { ValueTag("时间倒序") }
                     )
                     Hairline()
                     SettingRow(
                         title = "原图保存",
                         subtitle = "保存微博提供的最高清版本，不进行二次压缩",
-                        trailing = { ValueTag("ORIGINAL") }
+                        trailing = { ValueTag("原图") }
                     )
                     Hairline()
                     SettingRow(
                         title = "保存位置",
-                        subtitle = "Android 10+ 图片写入 Pictures，视频写入 Movies，无需存储权限",
-                        trailing = { ValueTag("OPENWEIBO") }
+                        subtitle = "图片保存至 Pictures/OpenWeibo，视频保存至 Movies/OpenWeibo",
+                        trailing = { ValueTag("系统相册") }
                     )
                 }
 
                 Spacer(Modifier.height(22.dp))
-                SectionLabel("SESSION")
+                SectionLabel("账号与会话")
                 Spacer(Modifier.height(8.dp))
                 Column(
                     modifier = Modifier
@@ -169,12 +172,12 @@ fun AccountScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     Modifier
-                                        .size(5.dp)
+                                        .size(6.dp)
                                         .clip(CircleShape)
                                         .background(colors.success)
                                 )
                                 Spacer(Modifier.width(6.dp))
-                                MonoLabel("CONNECTED", color = colors.textDim, size = 8.5)
+                                MonoLabel("已连接", color = colors.textDim, size = 11.5)
                             }
                         }
                     )
@@ -187,7 +190,7 @@ fun AccountScreen(
                                 Icons.Outlined.Lock,
                                 contentDescription = null,
                                 tint = colors.textFaint,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     )
@@ -200,14 +203,14 @@ fun AccountScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 MonoLabel(
                                     TimeUtils.formatCount(session.followingCount),
-                                    size = 9
+                                    size = 12
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Icon(
                                     Icons.Outlined.ChevronRight,
                                     contentDescription = null,
                                     tint = colors.textFaint,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -221,14 +224,14 @@ fun AccountScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 MonoLabel(
                                     TimeUtils.formatCount(session.followersCount),
-                                    size = 9
+                                    size = 12
                                 )
                                 Spacer(Modifier.width(5.dp))
                                 Icon(
                                     Icons.Outlined.ChevronRight,
                                     contentDescription = null,
                                     tint = colors.textFaint,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -236,60 +239,67 @@ fun AccountScreen(
                     Hairline()
                     SettingRow(
                         title = "退出登录",
-                        subtitle = "清除本机保存的微博会话 Cookie",
+                        subtitle = "清除本机保存的微博会话 Cookie 与 WebView 缓存",
                         onClick = { confirmLogout = true },
                         danger = true,
                         trailing = {
                             Icon(
                                 Icons.Outlined.ChevronRight,
                                 contentDescription = null,
-                                tint = colors.danger.copy(alpha = 0.65f),
-                                modifier = Modifier.size(16.dp)
+                                tint = colors.danger.copy(alpha = 0.7f),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     )
                 }
 
                 Spacer(Modifier.height(22.dp))
-                SectionLabel("ABOUT")
+                SectionLabel("关于")
                 Spacer(Modifier.height(8.dp))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .appPanel()
-                        .padding(15.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "OpenWeibo",
+                                color = colors.text,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            ValueTag("v$currentVersion")
+                            Spacer(Modifier.weight(1f))
+                            ValueTag("Android 16+")
+                        }
+                        Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "OpenWeibo",
-                            color = colors.text,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
+                            text = "简洁、现代的第三方微博阅读客户端。采用 Material 3 动态取色与系统原生字体；所有内容直接来自微博接口，登录凭证加密保存在本机。",
+                            color = colors.textFaint,
+                            fontSize = 12.5.sp,
+                            lineHeight = 19.sp
                         )
-                        Spacer(Modifier.width(8.dp))
-                        ValueTag("v0.12.2")
-                        Spacer(Modifier.weight(1f))
-                        MonoLabel("WINDOWS EDITION", size = 8)
                     }
-                    Spacer(Modifier.height(9.dp))
-                    Text(
-                        text = "非官方微博客户端。界面为 OpenCode Windows 风格的本地优先阅读器；所有内容来自微博公开接口，登录凭证不会上传到任何第三方服务器。",
-                        color = colors.textFaint,
-                        fontSize = 11.sp,
-                        lineHeight = 17.sp
-                    )
-                    Spacer(Modifier.height(12.dp))
                     Hairline()
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        MonoLabel("SORT", size = 8)
-                        Spacer(Modifier.width(6.dp))
-                        Text("发布时间倒序", color = colors.textDim, fontSize = 10.5.sp)
-                        Spacer(Modifier.width(14.dp))
-                        MonoLabel("RENDER", size = 8)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Geist / NATIVE", color = colors.textDim, fontSize = 10.5.sp)
-                    }
+                    SettingRow(
+                        title = "检查更新",
+                        subtitle = if (checkingUpdate) "正在连接 GitHub Releases…" else "从 GitHub Releases 检查最新版本并跳转浏览器下载",
+                        onClick = if (checkingUpdate) null else onCheckUpdate,
+                        trailing = {
+                            if (checkingUpdate) {
+                                ValueTag("检查中…")
+                            } else {
+                                Icon(
+                                    Icons.Outlined.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.textFaint,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    )
                 }
                 Spacer(Modifier.height(30.dp))
             }
@@ -451,14 +461,13 @@ private fun ValueTag(text: String) {
     val colors = AppTheme.colors
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
+            .clip(CircleShape)
             .background(colors.surfaceAlt)
-            .border(1.dp, colors.borderSoft, RoundedCornerShape(5.dp))
-            .padding(horizontal = 7.dp, vertical = 3.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
             text = text,
-            style = monoStyle(8, letterSpacing = 0.3),
+            style = monoStyle(11, letterSpacing = 0.2),
             color = colors.textDim,
             maxLines = 1
         )
@@ -473,25 +482,19 @@ private fun ThemeModeOption(
     modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
-    val shape = RoundedCornerShape(8.dp)
     Box(
         modifier = modifier
-            .height(34.dp)
-            .clip(shape)
+            .height(38.dp)
+            .clip(CircleShape)
             .background(if (selected) colors.accent else colors.surfaceAlt)
-            .border(
-                1.dp,
-                if (selected) colors.accent else colors.borderSoft,
-                shape
-            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = if (selected) colors.onAccent else colors.textDim,
-            fontSize = 11.5.sp,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
         )
     }
 }
