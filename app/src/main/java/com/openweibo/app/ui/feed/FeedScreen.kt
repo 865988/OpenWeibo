@@ -121,6 +121,7 @@ fun FeedScreen(
     onOpenDrawer: () -> Unit = {},
     onOpenMyPosts: () -> Unit = {},
     hasUpdate: Boolean = false,
+    scrollToTopToken: Int = 0,
     bottomBarVisible: Boolean = true,
     onBottomBarVisibilityChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
@@ -168,6 +169,13 @@ fun FeedScreen(
 
     LaunchedEffect(Unit) {
         viewModel.start()
+    }
+
+    LaunchedEffect(scrollToTopToken) {
+        if (scrollToTopToken > 0) {
+            listState.animateScrollToItem(0)
+            onBottomBarVisibilityChange(true)
+        }
     }
 
     LaunchedEffect(listState) {
@@ -266,18 +274,6 @@ fun FeedScreen(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                AnimatedVisibility(visible = state.refreshing) {
-                    Box(
-                        modifier = Modifier.size(40.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = AppTheme.colors.accent,
-                            strokeWidth = 1.8.dp
-                        )
-                    }
-                }
                 IconAction(
                     icon = Icons.Outlined.Search,
                     contentDescription = "搜索微博",

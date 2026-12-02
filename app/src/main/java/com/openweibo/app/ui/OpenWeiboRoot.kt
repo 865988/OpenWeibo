@@ -1358,6 +1358,7 @@ private fun MainScaffold(
     }
 
     var bottomBarVisible by remember { mutableStateOf(true) }
+    var feedScrollToTopToken by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(tab) {
         bottomBarVisible = true
@@ -1458,6 +1459,7 @@ private fun MainScaffold(
                         },
                         onOpenMyPosts = { onOpenUser(session.toWeiboUser()) },
                         hasUpdate = hasUpdate,
+                        scrollToTopToken = feedScrollToTopToken,
                         bottomBarVisible = bottomBarVisible,
                         onBottomBarVisibilityChange = { bottomBarVisible = it }
                     )
@@ -1540,8 +1542,13 @@ private fun MainScaffold(
                 MainBottomBar(
                     selected = tab,
                     hasUpdate = hasUpdate,
-                    onSelect = { tab = it },
-                    onTimelineDoubleTap = { feedViewModel.refresh() }
+                    onSelect = { target ->
+                        tab = target
+                        if (target == MainTab.Timeline) {
+                            feedScrollToTopToken += 1
+                            feedViewModel.refresh()
+                        }
+                    }
                 )
             }
         }
@@ -1754,11 +1761,9 @@ private fun ShareDrawerRow(
 private fun MainBottomBar(
     selected: MainTab,
     hasUpdate: Boolean,
-    onSelect: (MainTab) -> Unit,
-    onTimelineDoubleTap: () -> Unit
+    onSelect: (MainTab) -> Unit
 ) {
     val colors = AppTheme.colors
-    var lastTimelineTapAt by remember { mutableLongStateOf(0L) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1780,20 +1785,7 @@ private fun MainBottomBar(
                         .weight(1f)
                         .height(44.dp)
                         .clip(CircleShape)
-                        .clickable {
-                            if (tab == MainTab.Timeline) {
-                                val now = SystemClock.elapsedRealtime()
-                                if (lastTimelineTapAt > 0L && now - lastTimelineTapAt <= 350L) {
-                                    lastTimelineTapAt = 0L
-                                    onTimelineDoubleTap()
-                                } else {
-                                    lastTimelineTapAt = now
-                                }
-                            } else {
-                                lastTimelineTapAt = 0L
-                            }
-                            onSelect(tab)
-                        },
+                        .clickable { onSelect(tab) },
                     contentAlignment = Alignment.Center
                 ) {
                     Box {

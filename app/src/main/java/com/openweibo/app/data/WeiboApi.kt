@@ -501,7 +501,7 @@ class WeiboApi(
                 "content" to content,
                 "mid" to statusId,
                 "id" to statusId,
-                "reply" to commentId
+                "without_mention" to "1"
             ),
             referer = "https://m.weibo.cn/detail/$statusId"
         )
