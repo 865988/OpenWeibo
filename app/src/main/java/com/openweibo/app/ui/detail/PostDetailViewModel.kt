@@ -72,13 +72,8 @@ class PostDetailViewModel(
     fun start(initialTab: DetailTab) {
         _state.value = _state.value.copy(tab = initialTab, authExpired = false)
         when (initialTab) {
-            DetailTab.Comments -> if (!_state.value.comments.started) {
-                loadComments(refresh = false)
-            }
-
-            DetailTab.Reposts -> if (!_state.value.reposts.started) {
-                loadReposts(refresh = false)
-            }
+            DetailTab.Comments -> loadComments(refresh = true)
+            DetailTab.Reposts -> loadReposts(refresh = true)
         }
     }
 
@@ -151,6 +146,48 @@ class PostDetailViewModel(
         _state.value = _state.value.copy(comments = current.copy(items = updated))
     }
 
+    fun deleteComment(comment: WeiboComment) {
+        val session = container.sessionManager.current ?: run {
+            _state.value = _state.value.copy(authExpired = true)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                container.api.deleteComment(session, comment.id)
+                val current = _state.value.comments
+                val filtered = current.items
+                    .filterNot { it.id == comment.id }
+                    .map { item ->
+                        if (item.replies.any { it.id == comment.id }) {
+                            item.copy(
+                                replies = item.replies.filterNot { it.id == comment.id },
+                                replyCount = (item.replyCount - 1).coerceAtLeast(0)
+                            )
+                        } else {
+                            item
+                        }
+                    }
+                _state.value = _state.value.copy(
+                    comments = current.copy(
+                        items = filtered,
+                        total = (current.total - 1).coerceAtLeast(filtered.size)
+                    ),
+                    feedback = "评论已删除",
+                    feedbackIsError = false
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val auth = error is AuthenticationException
+                _state.value = _state.value.copy(
+                    authExpired = auth,
+                    feedback = errorMessage(error, "删除评论失败，请重试"),
+                    feedbackIsError = true
+                )
+            }
+        }
+    }
+
     fun refresh() {
         when (_state.value.tab) {
             DetailTab.Comments -> loadComments(refresh = true)
@@ -197,11 +234,25 @@ class PostDetailViewModel(
                 }
                 val current = _state.value
                 val comments = current.comments
-                val newItems = if (comment != null) {
-                    (listOf(comment) + comments.items)
-                        .distinctBy { it.id }
-                } else {
-                    comments.items
+                val newItems = when {
+                    comment != null && replyTo != null -> {
+                        comments.items.map { item ->
+                            if (item.id == replyTo.id) {
+                                item.copy(
+                                    replies = (item.replies + comment).distinctBy { it.id },
+                                    replyCount = item.replyCount + 1
+                                )
+                            } else {
+                                item
+                            }
+                        }
+                    }
+
+                    comment != null -> {
+                        (listOf(comment) + comments.items).distinctBy { it.id }
+                    }
+
+                    else -> comments.items
                 }
                 val newTotal = when {
                     comments.total > 0 -> comments.total + 1

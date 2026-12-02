@@ -514,6 +514,22 @@ class WeiboApi(
         )
     }
 
+    suspend fun deleteComment(
+        session: Session,
+        commentId: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val cid = commentId.trim()
+        if (cid.isBlank()) throw WeiboApiException(-1, "无法识别该评论")
+        val root = executeFormPost(
+            path = "/api/comments/destroy",
+            session = session,
+            fields = listOf("cid" to cid),
+            referer = "https://m.weibo.cn/"
+        )
+        ensureWriteOk(root, "删除评论失败，请重试")
+        true
+    }
+
     suspend fun repostStatus(
         session: Session,
         statusId: String,

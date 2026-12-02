@@ -1,5 +1,8 @@
 package com.openweibo.app.ui.detail
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -41,8 +44,10 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,7 +103,7 @@ private sealed interface ActiveSheet {
     data object Repost : ActiveSheet
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun PostDetailScreen(
     post: WeiboPost,
@@ -125,6 +130,7 @@ fun PostDetailScreen(
     var dualChecked by rememberSaveable { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
     var showRepostMenu by remember { mutableStateOf(false) }
+    var commentMenuTarget by remember { mutableStateOf<WeiboComment?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -258,11 +264,22 @@ fun PostDetailScreen(
             )
             Hairline(color = colors.borderSoft)
 
-            LazyColumn(
-                state = listState,
+            val isRefreshing = when (state.tab) {
+                DetailTab.Comments -> state.comments.loading && state.comments.items.isNotEmpty()
+                DetailTab.Reposts -> state.reposts.loading && state.reposts.items.isNotEmpty()
+            }
+
+            PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = { viewModel.refresh() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+            ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
                     .background(colors.surface),
                 contentPadding = PaddingValues(bottom = 20.dp)
             ) {
@@ -355,8 +372,7 @@ fun PostDetailScreen(
                                 onOpenImages("comment-${img.pid}", listOf(img), 0, author)
                             },
                             onReply = { comment ->
-                                dualChecked = false
-                                activeSheet = ActiveSheet.Comment(replyTo = comment)
+                                commentMenuTarget = comment
                             },
                             onLikeComment = { comment ->
                                 viewModel.toggleCommentLike(comment.id)
@@ -374,6 +390,7 @@ fun PostDetailScreen(
                     )
                 }
             }
+            }
 
             ShareDetailBottomBar(
                 liked = state.postLiked,
@@ -385,6 +402,38 @@ fun PostDetailScreen(
                 onOpenRepostMenu = { showRepostMenu = true }
             )
         }
+    }
+
+    commentMenuTarget?.let { targetComment ->
+        val canDeleteComment = currentUid.isNotBlank() && (
+            targetComment.user.id.trim() == currentUid.trim() ||
+                post.user.id.trim() == currentUid.trim()
+            )
+        ShareCommentMenuDialog(
+            canDelete = canDeleteComment,
+            onDismiss = { commentMenuTarget = null },
+            onReply = {
+                commentMenuTarget = null
+                dualChecked = false
+                activeSheet = ActiveSheet.Comment(replyTo = targetComment)
+            },
+            onRepostComment = {
+                commentMenuTarget = null
+                repostDraft = "//@${targetComment.user.screenName}:${targetComment.text}".take(140)
+                dualChecked = false
+                activeSheet = ActiveSheet.Repost
+            },
+            onCopy = {
+                commentMenuTarget = null
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("微博评论", targetComment.text))
+                onSnackbar("已复制评论内容")
+            },
+            onDelete = {
+                commentMenuTarget = null
+                viewModel.deleteComment(targetComment)
+            }
+        )
     }
 
     if (showRepostMenu) {

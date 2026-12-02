@@ -120,6 +120,38 @@ fun ShareRepostMenuDialog(
     }
 }
 
+/**
+ * Share-style centered menu dialog shown when tapping a comment row.
+ * Shows "删除" only for own comments (or when the current user authored the post).
+ */
+@Composable
+fun ShareCommentMenuDialog(
+    canDelete: Boolean,
+    onDismiss: () -> Unit,
+    onReply: () -> Unit,
+    onRepostComment: () -> Unit,
+    onCopy: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = AppTheme.colors
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.surfaceRaised)
+                .padding(vertical = 8.dp)
+        ) {
+            ShareDialogActionRow(label = "回复", onClick = onReply)
+            ShareDialogActionRow(label = "转发", onClick = onRepostComment)
+            ShareDialogActionRow(label = "复制", onClick = onCopy)
+            if (canDelete) {
+                ShareDialogActionRow(label = "删除", onClick = onDelete)
+            }
+        }
+    }
+}
+
 @Composable
 private fun ShareDialogActionRow(
     label: String,
