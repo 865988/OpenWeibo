@@ -4,25 +4,9 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer & inner broadcast signal arcs -->
-    <path
-        android:pathData="M61,32.5 A16,16 0 0,1 77,48.5"
-        android:strokeColor="#FF000000"
-        android:strokeLineCap="round"
-        android:strokeWidth="3.6" />
-    <path
-        android:pathData="M61,39 A9.5,9.5 0 0,1 70.5,48.5"
-        android:strokeColor="#FF000000"
-        android:strokeLineCap="round"
-        android:strokeWidth="3.6" />
-    <!-- Single-eye sclera with evenOdd cutout for iris -->
+    <!-- Monochrome duck silhouette with eye cutout -->
     <path
         android:fillColor="#FF000000"
         android:fillType="evenOdd"
-        android:pathData="M50.5,45.5 C61.2,45.5 69.5,51.5 69.5,59 C69.5,66.5 61.2,72.5 50.5,72.5 C39.8,72.5 31.5,66.5 31.5,59 C31.5,51.5 39.8,45.5 50.5,45.5 Z M50,59.5 m-8.2,0 a8.2,8.2 0 1,0 16.4,0 a8.2,8.2 0 1,0 -16.4,0" />
-    <!-- Eye pupil with highlight cutout -->
-    <path
-        android:fillColor="#FF000000"
-        android:fillType="evenOdd"
-        android:pathData="M50,59.5 m-4.4,0 a4.4,4.4 0 1,0 8.8,0 a4.4,4.4 0 1,0 -8.8,0 M48.2,57.4 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" />
+        android:pathData="M53.5,31 C52.5,27 56.5,25.5 58.2,28.5 C60,26.8 62.5,28.5 60.5,31.5 C65.5,33 69,36.8 69.8,41.2 C75.5,40.8 79.5,43 79.5,46 C79.5,48.8 75.5,50.8 69.4,50.2 C72.8,52.8 74.5,56 74.5,59.5 C74.5,67.8 68,74.2 58,75.5 C49.5,76.5 40,75 34.5,69 C29.5,63.5 27.5,54.5 29.5,48.5 C29.5,48.5 31.5,51.5 35,51.5 C37.5,51.5 39.5,50.5 43,49.5 L44.5,49.3 C43.5,47.5 43,45.5 43,43.5 C43,37.2 47.4,32 53.5,31 Z M61.2,41.8 m-2.9,0 a2.9,2.9 0 1,0 5.8,0 a2.9,2.9 0 1,0 -5.8,0" />
 </vector>

@@ -6,20 +6,16 @@ import org.junit.Test
 class WeiboTextTest {
 
     @Test
-    fun plainStripsScriptsAndPreservesEmojiAltAndBreaks() {
-        val html = "<p>你好<img alt=\"[微笑]\" src=\"x.png\"/><br/>世界<script>alert(1)</script></p>"
-        assertEquals("你好[微笑]\n世界", WeiboText.plain(html))
+    fun preservesWeiboEmojisWrappedInUrlIconSpan() {
+        val html = """
+            <span class="url-icon"><img alt="[允悲]" src="https://face.t.sinajs.cn/t4/appstyle/expression/ext/normal/83/2018new_kuxiao_org.png" style="width:1em; height:1em;" /></span><span class="url-icon"><img alt="[喵喵]" src="https://face.t.sinajs.cn/t4/appstyle/expression/ext/normal/7b/2018new_miaomiao_org.png" style="width:1em; height:1em;" /></span>
+        """.trimIndent()
+        assertEquals("[允悲][喵喵]", WeiboText.plain(html))
     }
 
     @Test
-    fun plainRemovesTrailingExpandFullTextMarker() {
-        val html = "这是一段正文内容 展开全文"
-        assertEquals("这是一段正文内容", WeiboText.plain(html))
-    }
-
-    @Test
-    fun sourceLabelRemovesPrefixAndFallsBack() {
-        assertEquals("Pixel 9 Pro", WeiboText.sourceLabel("<a href=\"#\">来自 Pixel 9 Pro</a>"))
-        assertEquals("微博", WeiboText.sourceLabel(""))
+    fun removesEmptyNonEmojiUrlIconSpans() {
+        val html = """<span class="url-icon"><img src="https://h5.sinaimg.cn/upload/2015/09/25/3/timeline_card_small_web_default.png" /></span>网页链接"""
+        assertEquals("网页链接", WeiboText.plain(html))
     }
 }

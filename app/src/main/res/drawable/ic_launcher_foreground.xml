@@ -4,32 +4,44 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer broadcast signal arc -->
+    <!-- Subtle water ripple under the duck -->
     <path
-        android:pathData="M61,32.5 A16,16 0 0,1 77,48.5"
-        android:strokeColor="#CCFFFFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="3.6" />
-    <!-- Inner broadcast signal arc -->
+        android:fillColor="#44FFFFFF"
+        android:pathData="M31,75.5 C39,78.5 69,78.5 77,75.5 C73,79.8 35,79.8 31,75.5 Z" />
+    <!-- Orange beak facing right -->
     <path
-        android:pathData="M61,39 A9.5,9.5 0 0,1 70.5,48.5"
-        android:strokeColor="#F2FFFFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="3.6" />
-    <!-- Single-eye white sclera (soft balanced oval) -->
+        android:fillColor="#FFFF8C24"
+        android:pathData="M67.5,41.5 C74.5,40.5 79.5,43 79.5,46 C79.5,49 74.5,51.2 67.2,50.2 Z" />
+    <!-- Lower beak shadow -->
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M50.5,45.5 C61.2,45.5 69.5,51.5 69.5,59 C69.5,66.5 61.2,72.5 50.5,72.5 C39.8,72.5 31.5,66.5 31.5,59 C31.5,51.5 39.8,45.5 50.5,45.5 Z" />
-    <!-- Dark charcoal iris -->
+        android:fillColor="#FFE56F12"
+        android:pathData="M67.5,46.2 C73.5,46.4 77.8,47.2 78.8,47.8 C77.2,49.8 72.5,50.8 67.2,50.2 Z" />
+    <!-- Plump yellow duck body with cute upturned tail -->
+    <path
+        android:fillColor="#FFFFD43B"
+        android:pathData="M35,51.5 C31.5,51.5 29.5,48.5 29.5,48.5 C27.5,54.5 29.5,63.5 34.5,69 C40,75 49.5,76.5 58,75.5 C68,74.2 74.5,67.8 74.5,59.5 C74.5,53.2 70,48.5 64.5,48 L43,49.5 C39.5,50.5 37.5,51.5 35,51.5 Z" />
+    <!-- Round yellow duck head -->
+    <path
+        android:fillColor="#FFFFE055"
+        android:pathData="M56.5,43.5 m-13.5,0 a13.5,13.5 0 1,0 27,0 a13.5,13.5 0 1,0 -27,0" />
+    <!-- Cute little head tuft -->
+    <path
+        android:fillColor="#FFFFE055"
+        android:pathData="M53.5,31 C52.5,27 56.5,25.5 58.2,28.5 C60,26.8 62.5,28.5 60.5,31.5 Z" />
+    <!-- Warm golden wing on side of body -->
+    <path
+        android:fillColor="#FFF5B71C"
+        android:pathData="M43,56 C49,54.5 58.5,56.5 60.5,62 C62,66 56.5,70.5 49,69.5 C42.5,68.8 39,63.5 40,59.5 C40.5,57.5 41.5,56.5 43,56 Z" />
+    <!-- Soft rosy cheek -->
+    <path
+        android:fillColor="#99FF8A95"
+        android:pathData="M62.5,47.8 m-3.2,0 a3.2,2.1 0 1,0 6.4,0 a3.2,2.1 0 1,0 -6.4,0" />
+    <!-- Dark eye -->
     <path
         android:fillColor="#FF232026"
-        android:pathData="M50,59.5 m-8.2,0 a8.2,8.2 0 1,0 16.4,0 a8.2,8.2 0 1,0 -16.4,0" />
-    <!-- Primary specular eye highlight -->
+        android:pathData="M61.2,41.8 m-2.9,0 a2.9,2.9 0 1,0 5.8,0 a2.9,2.9 0 1,0 -5.8,0" />
+    <!-- Crisp eye highlight -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M47.4,56.6 m-2.6,0 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
-    <!-- Secondary subtle eye highlight -->
-    <path
-        android:fillColor="#DDFFFFFF"
-        android:pathData="M53.4,62.3 m-1.2,0 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0" />
+        android:pathData="M60.2,40.7 m-1.0,0 a1.0,1.0 0 1,0 2.0,0 a1.0,1.0 0 1,0 -2.0,0" />
 </vector>

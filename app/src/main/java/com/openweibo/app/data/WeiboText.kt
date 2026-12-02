@@ -13,16 +13,29 @@ object WeiboText {
             doc.select("img").forEach { image ->
                 val alt = image.attr("alt").trim()
                 val src = image.attr("src").trim()
-                if (alt.startsWith("[") && alt.endsWith("]") && src.isNotBlank()) {
+                val isEmoji = alt.startsWith("[") && alt.endsWith("]")
+                if (isEmoji && src.isNotBlank()) {
                     WeiboEmojiRegistry.register(alt, src)
                 }
                 if (alt.isNotEmpty()) {
-                    image.replaceWith(TextNode(alt))
+                    val parent = image.parent()
+                    if (isEmoji && parent != null && parent.tagName() == "span" &&
+                        (parent.hasClass("url-icon") || parent.hasClass("iconimg")) &&
+                        parent.childrenSize() == 1
+                    ) {
+                        parent.replaceWith(TextNode(alt))
+                    } else {
+                        image.replaceWith(TextNode(alt))
+                    }
                 } else {
                     image.remove()
                 }
             }
-            doc.select("span.iconimg, span.url-icon, i, svg").remove()
+            doc.select("span.iconimg, span.url-icon, i, svg").forEach { el ->
+                if (el.text().trim().isEmpty()) {
+                    el.remove()
+                }
+            }
             doc.select("br").forEach { it.replaceWith(TextNode("\n")) }
             val text = doc.body().wholeText()
                 .replace("\u200b", "")

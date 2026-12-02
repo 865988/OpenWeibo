@@ -9,18 +9,18 @@
         <aapt:attr name="android:fillColor">
             <gradient
                 android:startX="16"
-                android:startY="12"
+                android:startY="10"
                 android:endX="94"
-                android:endY="96"
+                android:endY="98"
                 android:type="linear">
                 <item
-                    android:color="#FF7E5F"
+                    android:color="#FF6CD4FF"
                     android:offset="0.0" />
                 <item
-                    android:color="#F0544F"
-                    android:offset="0.52" />
+                    android:color="#FF3BB2F6"
+                    android:offset="0.55" />
                 <item
-                    android:color="#D9383A"
+                    android:color="#FF2094E8"
                     android:offset="1.0" />
             </gradient>
         </aapt:attr>
