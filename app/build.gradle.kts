@@ -17,6 +17,7 @@ android {
         targetSdk = 36
         versionCode = 20
         versionName = "0.13.0"
+        base.archivesName.set("OpenWeibo-v$versionName")
     }
 
     signingConfigs {
