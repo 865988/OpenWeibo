@@ -35,10 +35,11 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.MailOutline
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.font.FontFamily
 import com.openweibo.app.ui.theme.monoStyle
 import kotlinx.coroutines.flow.distinctUntilChanged
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatThreadScreen(
     viewModel: ChatThreadViewModel,
@@ -168,84 +170,84 @@ fun ChatThreadScreen(
                 )
                 MonoLabel("DIRECT MESSAGE", size = 8)
             }
-            if (state.loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    color = colors.textFaint,
-                    strokeWidth = 1.4.dp
-                )
-            } else {
-                IconAction(
-                    icon = Icons.Outlined.Refresh,
-                    contentDescription = "刷新私信",
-                    onClick = { viewModel.refresh() },
-                    tint = colors.textFaint,
-                    iconSize = 17.dp
-                )
-            }
         }
         Hairline()
 
-        when {
-            state.loading && state.messages.isEmpty() -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        color = colors.textFaint,
-                        strokeWidth = 1.5.dp
-                    )
-                }
-            }
-
-            state.error != null && state.messages.isEmpty() -> {
-                EmptyState(
-                    icon = Icons.Outlined.CloudOff,
-                    title = "私信加载失败",
-                    body = state.error.orEmpty(),
-                    actionLabel = "重试",
-                    onAction = { viewModel.refresh() }
-                )
-            }
-
-            state.messages.isEmpty() -> {
-                EmptyState(
-                    icon = Icons.Outlined.MailOutline,
-                    title = "还没有消息",
-                    body = "发送第一条私信开始对话。"
-                )
-            }
-
-            else -> {
-                // Weibo pages DM history backwards (since_id), so older messages are
-                // fetched when the user scrolls to the very top.
-                LaunchedEffect(listState) {
-                    snapshotFlow {
-                        listState.firstVisibleItemIndex == 0 &&
-                            listState.firstVisibleItemScrollOffset == 0
-                    }
-                        .distinctUntilChanged()
-                        .collect { atTop -> if (atTop) viewModel.loadOlder() }
-                }
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        end = 12.dp,
-                        top = 10.dp,
-                        bottom = 10.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item(key = "older") {
-                        OlderHistoryHeader(
-                            loading = state.loadingOlder,
-                            hasOlder = state.hasOlder,
-                            onLoadOlder = { viewModel.loadOlder() }
+        PullToRefreshBox(
+            isRefreshing = state.loading && state.messages.isNotEmpty(),
+            onRefresh = { viewModel.refresh() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            when {
+                state.loading && state.messages.isEmpty() -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = colors.textFaint,
+                            strokeWidth = 1.5.dp
                         )
                     }
-                    items(items = state.messages, key = { it.id }) { message ->
-                        MessageBubble(message = message, peerAvatar = state.peerAvatar)
+                }
+
+                state.error != null && state.messages.isEmpty() -> {
+                    EmptyState(
+                        icon = Icons.Outlined.CloudOff,
+                        title = "私信加载失败",
+                        body = state.error.orEmpty(),
+                        actionLabel = "重试",
+                        onAction = { viewModel.refresh() }
+                    )
+                }
+
+                state.messages.isEmpty() -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp)
+                    ) {
+                        item(key = "thread-empty") {
+                            EmptyState(
+                                icon = Icons.Outlined.MailOutline,
+                                title = "还没有消息",
+                                body = "发送第一条私信开始对话，下拉可刷新。"
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    // Weibo pages DM history backwards (since_id), so older messages are
+                    // fetched when the user scrolls to the very top.
+                    LaunchedEffect(listState) {
+                        snapshotFlow {
+                            listState.firstVisibleItemIndex == 0 &&
+                                listState.firstVisibleItemScrollOffset == 0
+                        }
+                            .distinctUntilChanged()
+                            .collect { atTop -> if (atTop) viewModel.loadOlder() }
+                    }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 10.dp,
+                            bottom = 10.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "older") {
+                            OlderHistoryHeader(
+                                loading = state.loadingOlder,
+                                hasOlder = state.hasOlder,
+                                onLoadOlder = { viewModel.loadOlder() }
+                            )
+                        }
+                        items(items = state.messages, key = { it.id }) { message ->
+                            MessageBubble(message = message, peerAvatar = state.peerAvatar)
+                        }
                     }
                 }
             }

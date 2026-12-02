@@ -28,10 +28,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.MailOutline
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -55,7 +56,6 @@ import com.openweibo.app.ui.components.Avatar
 import com.openweibo.app.ui.components.EmptyState
 import com.openweibo.app.ui.components.FilterPill
 import com.openweibo.app.ui.components.Hairline
-import com.openweibo.app.ui.components.IconAction
 import com.openweibo.app.ui.components.MonoLabel
 import com.openweibo.app.ui.components.ScreenHeader
 import com.openweibo.app.ui.theme.AppTheme
@@ -89,7 +89,6 @@ fun MessageScreen(
     onLoginExpired: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colors = AppTheme.colors
     val state by viewModel.state.collectAsStateWithLifecycle()
     val tab = state.tab
     val tabs = NotificationKind.entries
@@ -108,8 +107,6 @@ fun MessageScreen(
         if (target != state.tab) viewModel.selectTab(target)
     }
 
-    val slice = state.categories[tab]
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -117,30 +114,7 @@ fun MessageScreen(
     ) {
         ScreenHeader(
             title = "消息",
-            subtitle = "MESSAGES / ${tab.subtitle}",
-            actions = {
-                val busy = if (tab == NotificationKind.DirectMessage) {
-                    state.chatLoading
-                } else {
-                    slice?.loading == true
-                }
-                if (busy) {
-                    Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(15.dp),
-                            color = colors.textFaint,
-                            strokeWidth = 1.5.dp
-                        )
-                    }
-                } else {
-                    IconAction(
-                        icon = Icons.Outlined.Refresh,
-                        contentDescription = "刷新消息",
-                        onClick = { viewModel.refreshCurrent() },
-                        tint = colors.textDim
-                    )
-                }
-            }
+            subtitle = "MESSAGES / ${tab.subtitle}"
         )
         Hairline()
 
@@ -193,6 +167,7 @@ fun MessageScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatConversationList(
     conversations: List<ChatConversation>,
@@ -204,44 +179,58 @@ private fun ChatConversationList(
 ) {
     val listState = rememberLazyListState()
     AutoLoadMore(listState = listState, onLoadMore = onLoadMore)
-    when {
-        loading && conversations.isEmpty() -> LoadingRows()
-        error != null && conversations.isEmpty() -> EmptyState(
-            icon = Icons.Outlined.CloudOff,
-            title = "私信加载失败",
-            body = error,
-            actionLabel = "重试",
-            onAction = onRetry
-        )
+    PullToRefreshBox(
+        isRefreshing = loading && conversations.isNotEmpty(),
+        onRefresh = onRetry,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        when {
+            loading && conversations.isEmpty() -> LoadingRows()
+            error != null && conversations.isEmpty() -> EmptyState(
+                icon = Icons.Outlined.CloudOff,
+                title = "私信加载失败",
+                body = error,
+                actionLabel = "重试",
+                onAction = onRetry
+            )
 
-        conversations.isEmpty() -> EmptyState(
-            icon = Icons.Outlined.MailOutline,
-            title = "还没有私信",
-            body = "你与他人之间的私信会话会显示在这里。"
-        )
+            conversations.isEmpty() -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp)
+            ) {
+                item(key = "chat-empty") {
+                    EmptyState(
+                        icon = Icons.Outlined.MailOutline,
+                        title = "还没有私信",
+                        body = "你与他人之间的私信会话会显示在这里，下拉可刷新。"
+                    )
+                }
+            }
 
-        else -> LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            items(items = conversations, key = { it.uid + it.id }) { conversation ->
-                ConversationRow(
-                    conversation = conversation,
-                    onClick = {
-                        onOpenThread(
-                            conversation.uid,
-                            conversation.screenName,
-                            conversation.avatarUrl
-                        )
-                    }
-                )
+            else -> LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(items = conversations, key = { it.uid + it.id }) { conversation ->
+                    ConversationRow(
+                        conversation = conversation,
+                        onClick = {
+                            onOpenThread(
+                                conversation.uid,
+                                conversation.screenName,
+                                conversation.avatarUrl
+                            )
+                        }
+                    )
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NotificationList(
     kind: NotificationKind,
@@ -255,6 +244,11 @@ private fun NotificationList(
     val items = slice?.items.orEmpty()
     val listState = rememberLazyListState()
     AutoLoadMore(listState = listState, onLoadMore = onLoadMore)
+    PullToRefreshBox(
+        isRefreshing = slice?.loading == true && items.isNotEmpty(),
+        onRefresh = onRetry,
+        modifier = Modifier.fillMaxSize()
+    ) {
     when {
         slice == null || (slice.loading && items.isEmpty()) -> LoadingRows()
 
@@ -266,11 +260,18 @@ private fun NotificationList(
             onAction = onRetry
         )
 
-        items.isEmpty() -> EmptyState(
-            icon = emptyIcon(kind),
-            title = "暂时没有${kind.label}",
-            body = emptyBody(kind)
-        )
+        items.isEmpty() -> LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp)
+        ) {
+            item(key = "notif-empty") {
+                EmptyState(
+                    icon = emptyIcon(kind),
+                    title = "暂时没有${kind.label}",
+                    body = emptyBody(kind)
+                )
+            }
+        }
 
         else -> LazyColumn(
             state = listState,
@@ -332,6 +333,7 @@ private fun NotificationList(
                 }
             }
         }
+    }
     }
 }
 
