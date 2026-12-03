@@ -121,6 +121,7 @@ fun FeedScreen(
     onOpenDrawer: () -> Unit = {},
     onOpenMyPosts: () -> Unit = {},
     hasUpdate: Boolean = false,
+    onRefreshSound: () -> Unit = {},
     scrollToTopToken: Int = 0,
     bottomBarVisible: Boolean = true,
     onBottomBarVisibilityChange: (Boolean) -> Unit = {},
@@ -204,6 +205,7 @@ fun FeedScreen(
         refreshNoticeText = notice
         showRefreshNotice = true
         refreshNoticeToken += 1
+        onRefreshSound()
         viewModel.consumeNewPostNotice()
     }
     LaunchedEffect(refreshNoticeToken) {

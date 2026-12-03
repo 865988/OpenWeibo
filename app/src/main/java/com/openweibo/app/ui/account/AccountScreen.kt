@@ -69,6 +69,8 @@ fun AccountScreen(
     onClearMuted: () -> Unit = {},
     cacheSizeLabel: String = "",
     onClearCache: () -> Unit = {},
+    refreshSoundEnabled: Boolean = true,
+    onRefreshSoundChange: (Boolean) -> Unit = {},
     onThemeModeChange: (ThemeMode) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenFollowers: () -> Unit,
@@ -147,6 +149,18 @@ fun AccountScreen(
                         title = "信息流排序",
                         subtitle = "严格按微博发布时间倒序合并，不插入推荐内容",
                         trailing = { ValueTag("时间倒序") }
+                    )
+                    Hairline()
+                    SettingRow(
+                        title = "刷新音效",
+                        subtitle = "刷新完成时播放清脆水滴提示音，静音模式下自动关闭",
+                        onClick = { onRefreshSoundChange(!refreshSoundEnabled) },
+                        trailing = {
+                            androidx.compose.material3.Switch(
+                                checked = refreshSoundEnabled,
+                                onCheckedChange = onRefreshSoundChange
+                            )
+                        }
                     )
                     Hairline()
                     SettingRow(

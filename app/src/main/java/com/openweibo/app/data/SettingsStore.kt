@@ -26,6 +26,11 @@ class SettingsStore(context: Context) {
     )
     val ignoredUpdateVersion: StateFlow<String> = _ignoredUpdateVersion.asStateFlow()
 
+    private val _refreshSoundEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_REFRESH_SOUND, true)
+    )
+    val refreshSoundEnabled: StateFlow<Boolean> = _refreshSoundEnabled.asStateFlow()
+
     fun setThemeMode(mode: ThemeMode) {
         if (_themeMode.value == mode) return
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
@@ -38,6 +43,12 @@ class SettingsStore(context: Context) {
         _ignoredUpdateVersion.value = cleaned
     }
 
+    fun setRefreshSoundEnabled(enabled: Boolean) {
+        if (_refreshSoundEnabled.value == enabled) return
+        prefs.edit().putBoolean(KEY_REFRESH_SOUND, enabled).apply()
+        _refreshSoundEnabled.value = enabled
+    }
+
     private fun loadThemeMode(): ThemeMode {
         val raw = prefs.getString(KEY_THEME_MODE, null) ?: return ThemeMode.System
         return runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.System)
@@ -47,5 +58,6 @@ class SettingsStore(context: Context) {
         private const val PREFS_NAME = "openweibo_settings"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_IGNORED_UPDATE = "ignored_update_version"
+        private const val KEY_REFRESH_SOUND = "refresh_sound_enabled"
     }
 }

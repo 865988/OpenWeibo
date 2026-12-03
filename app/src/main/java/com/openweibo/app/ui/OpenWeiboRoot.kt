@@ -1598,6 +1598,7 @@ private fun MainScaffold(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            val refreshSoundEnabled by container.settingsStore.refreshSoundEnabled.collectAsStateWithLifecycle()
             val nonFeedBottomPadding = if (tab == MainTab.Timeline) 0.dp else 60.dp
             Box(
                 modifier = Modifier
@@ -1625,6 +1626,9 @@ private fun MainScaffold(
                         },
                         onOpenMyPosts = { onOpenUser(session.toWeiboUser()) },
                         hasUpdate = hasUpdate,
+                        onRefreshSound = {
+                            if (refreshSoundEnabled) container.refreshSoundPlayer.play()
+                        },
                         scrollToTopToken = feedScrollToTopToken,
                         bottomBarVisible = bottomBarVisible,
                         onBottomBarVisibilityChange = { bottomBarVisible = it }
@@ -1686,6 +1690,8 @@ private fun MainScaffold(
                         onClearMuted = onClearMuted,
                         cacheSizeLabel = cacheSizeLabel,
                         onClearCache = onClearCache,
+                        refreshSoundEnabled = refreshSoundEnabled,
+                        onRefreshSoundChange = { container.settingsStore.setRefreshSoundEnabled(it) },
                         onThemeModeChange = onThemeModeChange,
                         onOpenProfile = { onOpenUser(session.toWeiboUser()) },
                         onOpenFollowers = onOpenFollowers,

@@ -45,6 +45,7 @@ class AppContainer(context: Context) {
     val mutedUsersStore = MutedUsersStore(appContext)
     val searchHistoryStore = com.openweibo.app.data.SearchHistoryStore(appContext)
     val historyStore = com.openweibo.app.data.HistoryStore(appContext)
+    val refreshSoundPlayer = com.openweibo.app.data.RefreshSoundPlayer(appContext)
     val chatApi = WeiboChatApi(
         contentResolver = appContext.contentResolver,
         json = Json { ignoreUnknownKeys = true; isLenient = true }

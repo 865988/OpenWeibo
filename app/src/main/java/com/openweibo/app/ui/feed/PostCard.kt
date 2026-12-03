@@ -127,12 +127,15 @@ fun PostCard(
                 }
             )
             .padding(
-                start = 15.dp,
-                end = 15.dp,
                 top = 14.dp,
                 bottom = if (detailMode) 14.dp else 6.dp
             )
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 15.dp)
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Avatar(
                 url = post.user.avatarUrl,
@@ -240,9 +243,10 @@ fun PostCard(
                 onOpen = { onOpenVideo(post.video, post.user.screenName) }
             )
         }
+        }
 
         post.retweet?.let { retweet ->
-            Spacer(Modifier.height(11.dp))
+            Spacer(Modifier.height(10.dp))
             RetweetCard(
                 retweet = retweet,
                 onOpenImages = { index ->
@@ -266,17 +270,21 @@ fun PostCard(
         }
 
         if (!detailMode) {
-            Spacer(Modifier.height(12.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.5.dp)
-                    .background(colors.borderSoft)
-            )
+            if (post.retweet == null) {
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 15.dp)
+                        .height(0.5.dp)
+                        .background(colors.borderSoft)
+                )
+            }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 15.dp)
                     .padding(top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -531,63 +539,44 @@ private fun RetweetCard(
     onSnackbar: (String) -> Unit
 ) {
     val colors = AppTheme.colors
+    val authorPrefix = retweet.user.screenName.trim().let { name ->
+        if (name.isNotEmpty()) "@$name:" else ""
+    }
+    val combinedText = if (authorPrefix.isNotEmpty()) {
+        authorPrefix + retweet.text
+    } else {
+        retweet.text
+    }
+    val hasStats = retweet.repostsCount > 0 || retweet.commentsCount > 0 || retweet.likesCount > 0
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(11.dp))
             .background(colors.surfaceAlt)
-            .border(1.dp, colors.borderSoft, RoundedCornerShape(11.dp))
             .clickable(enabled = retweet.id.isNotBlank(), onClick = onOpenOriginal)
-            .padding(11.dp)
+            .padding(horizontal = 15.dp, vertical = 11.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(
-                url = retweet.user.avatarUrl,
-                name = retweet.user.screenName,
-                size = 21.dp,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable { onOpenUser(retweet.user) }
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = retweet.user.screenName,
-                color = colors.textDim,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(3.dp))
-                    .clickable { onOpenUser(retweet.user) }
-            )
-            if (retweet.user.verified) {
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                    Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = colors.highlight,
-                    modifier = Modifier.size(10.5.dp)
-                )
-            }
-            if (retweet.id.isNotBlank()) {
-                Spacer(Modifier.width(8.dp))
-                MonoLabel("原文 ↗", size = 8)
-            }
-        }
-        if (retweet.text.isNotBlank()) {
-            Spacer(Modifier.height(8.dp))
+        if (combinedText.isNotBlank()) {
             ExpandablePostText(
-                text = retweet.text,
+                text = combinedText,
                 isLongText = retweet.isLongText,
                 statusId = retweet.id,
-                color = colors.textDim,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
+                color = colors.text,
+                fontSize = 14.5.sp,
+                lineHeight = 22.sp,
                 collapsedMaxLines = 8,
                 compact = true,
                 onSnackbar = onSnackbar
+            )
+        }
+        if (hasStats) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "转发${TimeUtils.formatCount(retweet.repostsCount)} | 评论${TimeUtils.formatCount(retweet.commentsCount)} | 点赞${TimeUtils.formatCount(retweet.likesCount)}",
+                color = colors.textFaint,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 1
             )
         }
         if (retweet.images.isNotEmpty()) {
@@ -616,7 +605,7 @@ fun ImageGrid(
 ) {
     if (images.isEmpty()) return
     val spacing = if (compact) 3.dp else 4.dp
-    val shape = RoundedCornerShape(if (compact) 7.dp else 10.dp)
+    val shape = RoundedCornerShape(if (compact) 3.dp else 8.dp)
     val display = images.take(9)
 
     if (display.size == 1) {
