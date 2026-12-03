@@ -142,12 +142,11 @@ fun ProfileScreen(
     ) {
         ProfileTopBar(
             user = user,
-            busy = state.initialLoading || state.refreshing,
-            onClose = onClose,
-            onRefresh = { viewModel.refresh() }
+            onClose = onClose
         )
         Hairline()
 
+        com.openweibo.app.ui.components.PlayRefreshSoundOnComplete(isRefreshing = state.refreshing)
         PullToRefreshBox(
             isRefreshing = state.refreshing,
             onRefresh = { viewModel.refresh() },
@@ -241,9 +240,7 @@ fun ProfileScreen(
 @Composable
 private fun ProfileTopBar(
     user: WeiboUser,
-    busy: Boolean,
-    onClose: () -> Unit,
-    onRefresh: () -> Unit
+    onClose: () -> Unit
 ) {
     val colors = AppTheme.colors
     Row(
@@ -271,23 +268,6 @@ private fun ProfileTopBar(
                 overflow = TextOverflow.Ellipsis
             )
             MonoLabel("PROFILE / UID ${user.id.ifBlank { "UNKNOWN" }}", size = 8.5)
-        }
-        if (busy) {
-            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    color = colors.textFaint,
-                    strokeWidth = 1.5.dp
-                )
-            }
-        } else {
-            IconAction(
-                icon = Icons.Outlined.Refresh,
-                contentDescription = "刷新主页",
-                onClick = onRefresh,
-                tint = colors.textFaint,
-                iconSize = 17.dp
-            )
         }
     }
 }

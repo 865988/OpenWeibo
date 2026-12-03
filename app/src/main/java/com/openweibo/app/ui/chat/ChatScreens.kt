@@ -173,8 +173,10 @@ fun ChatThreadScreen(
         }
         Hairline()
 
+        val refreshing = state.loading && state.messages.isNotEmpty()
+        com.openweibo.app.ui.components.PlayRefreshSoundOnComplete(isRefreshing = refreshing)
         PullToRefreshBox(
-            isRefreshing = state.loading && state.messages.isNotEmpty(),
+            isRefreshing = refreshing,
             onRefresh = { viewModel.refresh() },
             modifier = Modifier
                 .fillMaxWidth()

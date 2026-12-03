@@ -235,6 +235,7 @@ fun SearchScreen(
                 }
 
                 else -> {
+                    com.openweibo.app.ui.components.PlayRefreshSoundOnComplete(isRefreshing = state.refreshing)
                     PullToRefreshBox(
                         isRefreshing = state.refreshing,
                         onRefresh = { viewModel.refresh() },

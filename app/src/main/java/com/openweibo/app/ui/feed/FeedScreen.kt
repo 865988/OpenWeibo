@@ -97,6 +97,7 @@ import java.util.Locale
 
 private enum class FeedGroupFilter(val label: String) {
     All("全部微博"),
+    MyPosts("我的微博"),
     Original("原创微博"),
     Photos("仅看图片"),
     Videos("仅看视频")
@@ -133,9 +134,11 @@ fun FeedScreen(
     var activeFilter by rememberSaveable { mutableStateOf(FeedGroupFilter.All) }
     var showGroupDropdown by remember { mutableStateOf(false) }
 
-    val visiblePosts = remember(state.posts, activeFilter) {
+    val isMyPosts = activeFilter == FeedGroupFilter.MyPosts
+    val visiblePosts = remember(state.posts, state.myPosts, activeFilter) {
         when (activeFilter) {
             FeedGroupFilter.All -> state.posts
+            FeedGroupFilter.MyPosts -> state.myPosts
             FeedGroupFilter.Original -> state.posts.filter { it.retweet == null }
             FeedGroupFilter.Photos -> state.posts.filter {
                 it.images.isNotEmpty() || it.retweet?.images?.isNotEmpty() == true
@@ -145,6 +148,12 @@ fun FeedScreen(
             }
         }
     }
+    val activeInitialLoading = if (isMyPosts) state.myPostsInitialLoading else state.initialLoading
+    val activeRefreshing = if (isMyPosts) state.myPostsRefreshing else state.refreshing
+    val activeLoadingMore = if (isMyPosts) state.myPostsLoadingMore else state.loadingMore
+    val activeEndReached = if (isMyPosts) state.myPostsEndReached else state.endReached
+    val activeError = if (isMyPosts) state.myPostsError else state.error
+    val activeLoadMoreError = if (isMyPosts) state.myPostsLoadMoreError else state.loadMoreError
 
     val showTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 2 }
@@ -172,6 +181,12 @@ fun FeedScreen(
         viewModel.start()
     }
 
+    LaunchedEffect(activeFilter) {
+        if (activeFilter == FeedGroupFilter.MyPosts) {
+            viewModel.ensureMyPostsLoaded()
+        }
+    }
+
     LaunchedEffect(scrollToTopToken) {
         if (scrollToTopToken > 0) {
             listState.animateScrollToItem(0)
@@ -186,8 +201,8 @@ fun FeedScreen(
             .collect { onBottomBarVisibilityChange(true) }
     }
 
-    LaunchedEffect(state.loadMoreError) {
-        state.loadMoreError?.let(onSnackbar)
+    LaunchedEffect(activeLoadMoreError) {
+        activeLoadMoreError?.let(onSnackbar)
     }
 
     LaunchedEffect(state.refreshCount) {
@@ -215,13 +230,13 @@ fun FeedScreen(
         }
     }
 
-    LaunchedEffect(listState, visiblePosts.size, state.endReached, state.loadingMore) {
+    LaunchedEffect(listState, visiblePosts.size, activeEndReached, activeLoadingMore, isMyPosts) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
             .distinctUntilChanged()
             .filter { index -> index >= visiblePosts.size - 3 && visiblePosts.isNotEmpty() }
             .collect {
-                if (!state.endReached && !state.loadingMore) {
-                    viewModel.loadMore()
+                if (!activeEndReached && !activeLoadingMore) {
+                    if (isMyPosts) viewModel.loadMoreMyPosts() else viewModel.loadMore()
                 }
             }
     }
@@ -307,45 +322,51 @@ fun FeedScreen(
 
             Box(modifier = Modifier.fillMaxSize()) {
                 when {
-                    state.initialLoading && state.posts.isEmpty() -> {
+                    activeInitialLoading && visiblePosts.isEmpty() -> {
                         SkeletonFeed()
                     }
 
-                    state.authExpired && state.posts.isEmpty() -> {
+                    state.authExpired && visiblePosts.isEmpty() -> {
                         EmptyState(
                             icon = Icons.Outlined.Lock,
                             title = "登录已过期",
-                            body = state.error ?: "微博会话已失效，重新登录后即可继续查看关注时间线。",
+                            body = activeError ?: "微博会话已失效，重新登录后即可继续查看关注时间线。",
                             actionLabel = "重新登录",
                             onAction = onLoginExpired
                         )
                     }
 
-                    state.error != null && state.posts.isEmpty() -> {
+                    activeError != null && visiblePosts.isEmpty() -> {
                         EmptyState(
                             icon = Icons.Outlined.CloudOff,
                             title = "暂时无法加载",
-                            body = state.error.orEmpty(),
+                            body = activeError.orEmpty(),
                             actionLabel = "重试",
-                            onAction = { viewModel.refresh() }
+                            onAction = {
+                                if (isMyPosts) viewModel.refreshMyPosts() else viewModel.refresh()
+                            }
                         )
                     }
 
                     visiblePosts.isEmpty() -> {
                         EmptyState(
                             icon = Icons.Outlined.Forum,
-                            title = if (activeFilter == FeedGroupFilter.All) "时间线还没有内容" else "当前分组暂无内容",
-                            body = if (activeFilter == FeedGroupFilter.All) {
-                                "关注一些账号后，这里会按发布时间展示最新微博。"
-                            } else {
-                                "可以切换到「全部微博」或下拉加载更多。"
+                            title = when (activeFilter) {
+                                FeedGroupFilter.All -> "时间线还没有内容"
+                                FeedGroupFilter.MyPosts -> "还没有发过微博"
+                                else -> "当前分组暂无内容"
                             },
-                            actionLabel = if (activeFilter == FeedGroupFilter.All) "刷新" else "查看全部微博",
+                            body = when (activeFilter) {
+                                FeedGroupFilter.All -> "关注一些账号后，这里会按发布时间展示最新微博。"
+                                FeedGroupFilter.MyPosts -> "点击右下角发布你的第一条微博，或下拉刷新看看。"
+                                else -> "可以切换到「全部微博」或下拉加载更多。"
+                            },
+                            actionLabel = if (activeFilter == FeedGroupFilter.All || isMyPosts) "刷新" else "查看全部微博",
                             onAction = {
-                                if (activeFilter == FeedGroupFilter.All) {
-                                    viewModel.refresh()
-                                } else {
-                                    activeFilter = FeedGroupFilter.All
+                                when {
+                                    isMyPosts -> viewModel.refreshMyPosts()
+                                    activeFilter == FeedGroupFilter.All -> viewModel.refresh()
+                                    else -> activeFilter = FeedGroupFilter.All
                                 }
                             }
                         )
@@ -358,8 +379,10 @@ fun FeedScreen(
                                 .nestedScroll(nestedScrollConnection)
                         ) {
                             PullToRefreshBox(
-                                isRefreshing = state.refreshing,
-                                onRefresh = { viewModel.refresh() },
+                                isRefreshing = activeRefreshing,
+                                onRefresh = {
+                                    if (isMyPosts) viewModel.refreshMyPosts() else viewModel.refresh()
+                                },
                                 modifier = Modifier.fillMaxSize()
                             ) {
                                 LazyColumn(
@@ -376,14 +399,14 @@ fun FeedScreen(
                                     if (state.authExpired) {
                                         item(key = "expired", contentType = "banner") {
                                             SessionExpiredBanner(
-                                                message = state.error ?: "登录已过期，请重新登录",
+                                                message = activeError ?: "登录已过期，请重新登录",
                                                 onRelogin = onLoginExpired
                                             )
                                         }
                                     }
                                     items(
                                         items = visiblePosts,
-                                        key = { it.id.ifBlank { it.bid } },
+                                        key = { "${activeFilter.name}-${it.id.ifBlank { it.bid }}" },
                                         contentType = { "post" }
                                     ) { post ->
                                         PostCard(
@@ -402,8 +425,12 @@ fun FeedScreen(
                                     }
                                     item(key = "footer", contentType = "footer") {
                                         FeedFooter(
-                                            state = state,
-                                            onRetry = { viewModel.loadMore() }
+                                            loadingMore = activeLoadingMore,
+                                            loadMoreError = activeLoadMoreError,
+                                            endReached = activeEndReached,
+                                            onRetry = {
+                                                if (isMyPosts) viewModel.loadMoreMyPosts() else viewModel.loadMore()
+                                            }
                                         )
                                     }
                                 }
@@ -493,50 +520,17 @@ fun FeedScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            FeedGroupPill(
-                                label = FeedGroupFilter.All.label,
-                                selected = activeFilter == FeedGroupFilter.All,
-                                onClick = {
-                                    activeFilter = FeedGroupFilter.All
-                                    showGroupDropdown = false
-                                    scope.launch { listState.scrollToItem(0) }
-                                }
-                            )
-                            FeedGroupPill(
-                                label = "我的微博",
-                                selected = false,
-                                onClick = {
-                                    showGroupDropdown = false
-                                    onOpenMyPosts()
-                                }
-                            )
-                            FeedGroupPill(
-                                label = FeedGroupFilter.Original.label,
-                                selected = activeFilter == FeedGroupFilter.Original,
-                                onClick = {
-                                    activeFilter = FeedGroupFilter.Original
-                                    showGroupDropdown = false
-                                    scope.launch { listState.scrollToItem(0) }
-                                }
-                            )
-                            FeedGroupPill(
-                                label = FeedGroupFilter.Photos.label,
-                                selected = activeFilter == FeedGroupFilter.Photos,
-                                onClick = {
-                                    activeFilter = FeedGroupFilter.Photos
-                                    showGroupDropdown = false
-                                    scope.launch { listState.scrollToItem(0) }
-                                }
-                            )
-                            FeedGroupPill(
-                                label = FeedGroupFilter.Videos.label,
-                                selected = activeFilter == FeedGroupFilter.Videos,
-                                onClick = {
-                                    activeFilter = FeedGroupFilter.Videos
-                                    showGroupDropdown = false
-                                    scope.launch { listState.scrollToItem(0) }
-                                }
-                            )
+                            FeedGroupFilter.entries.forEach { filter ->
+                                FeedGroupPill(
+                                    label = filter.label,
+                                    selected = activeFilter == filter,
+                                    onClick = {
+                                        activeFilter = filter
+                                        showGroupDropdown = false
+                                        scope.launch { listState.scrollToItem(0) }
+                                    }
+                                )
+                            }
                         }
                         Spacer(Modifier.height(6.dp))
                     }
@@ -656,7 +650,12 @@ private fun SessionExpiredBanner(message: String, onRelogin: () -> Unit) {
 }
 
 @Composable
-private fun FeedFooter(state: FeedUiState, onRetry: () -> Unit) {
+private fun FeedFooter(
+    loadingMore: Boolean,
+    loadMoreError: String?,
+    endReached: Boolean,
+    onRetry: () -> Unit
+) {
     val colors = AppTheme.colors
     Column(
         modifier = Modifier
@@ -665,7 +664,7 @@ private fun FeedFooter(state: FeedUiState, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         when {
-            state.loadingMore -> {
+            loadingMore -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(13.dp),
@@ -677,9 +676,9 @@ private fun FeedFooter(state: FeedUiState, onRetry: () -> Unit) {
                 }
             }
 
-            state.loadMoreError != null -> {
+            loadMoreError != null -> {
                 Text(
-                    text = state.loadMoreError.orEmpty(),
+                    text = loadMoreError,
                     color = colors.textFaint,
                     fontSize = 11.sp
                 )
@@ -696,7 +695,7 @@ private fun FeedFooter(state: FeedUiState, onRetry: () -> Unit) {
                 )
             }
 
-            state.endReached -> {
+            endReached -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier

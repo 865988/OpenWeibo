@@ -766,6 +766,11 @@ fun OpenWeiboRoot(
                         override suspend fun searchUsers(query: String) =
                             container.api.searchUsers(currentSession, query)
                     },
+                    com.openweibo.app.ui.components.LocalRefreshSound provides {
+                        if (container.settingsStore.refreshSoundEnabled.value) {
+                            container.refreshSoundPlayer.play()
+                        }
+                    },
                     LocalRichTextClickHandler provides object : RichTextClickHandler {
                         override fun onTopicClick(topic: String) {
                             if (topic.isNotBlank()) {

@@ -181,8 +181,10 @@ private fun ChatConversationList(
 ) {
     val listState = rememberLazyListState()
     AutoLoadMore(listState = listState, onLoadMore = onLoadMore)
+    val refreshing = loading && (loaded || conversations.isNotEmpty())
+    com.openweibo.app.ui.components.PlayRefreshSoundOnComplete(isRefreshing = refreshing)
     PullToRefreshBox(
-        isRefreshing = loading && (loaded || conversations.isNotEmpty()),
+        isRefreshing = refreshing,
         onRefresh = onRetry,
         modifier = Modifier.fillMaxSize()
     ) {
@@ -247,8 +249,10 @@ private fun NotificationList(
     val loaded = slice?.loaded == true
     val listState = rememberLazyListState()
     AutoLoadMore(listState = listState, onLoadMore = onLoadMore)
+    val refreshing = slice?.loading == true && (loaded || items.isNotEmpty())
+    com.openweibo.app.ui.components.PlayRefreshSoundOnComplete(isRefreshing = refreshing)
     PullToRefreshBox(
-        isRefreshing = slice?.loading == true && (loaded || items.isNotEmpty()),
+        isRefreshing = refreshing,
         onRefresh = onRetry,
         modifier = Modifier.fillMaxSize()
     ) {

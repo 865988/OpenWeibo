@@ -34,7 +34,15 @@ data class FeedUiState(
     /** Increments every time a top-of-timeline refresh completes; drives scroll-to-top. */
     val refreshCount: Int = 0,
     /** Subtle top notice shown after a manual refresh ("更新了 N 条新微博" / "已是最新微博"). */
-    val newPostNotice: String? = null
+    val newPostNotice: String? = null,
+    val myPosts: List<WeiboPost> = emptyList(),
+    val myPostsInitialLoading: Boolean = false,
+    val myPostsRefreshing: Boolean = false,
+    val myPostsLoadingMore: Boolean = false,
+    val myPostsError: String? = null,
+    val myPostsLoadMoreError: String? = null,
+    val myPostsEndReached: Boolean = false,
+    val myPostsStarted: Boolean = false
 )
 
 class FeedViewModel(private val container: AppContainer) : ViewModel() {
@@ -45,16 +53,24 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
     private var cursor: String? = null
     private var started = false
     private var loadJob: Job? = null
+    private var myPostsJob: Job? = null
+    private var myPostsNextPage = 1
+    private var myPostsNextSinceId: String? = null
+    private var myPostsSinceMode = false
 
     init {
         viewModelScope.launch {
             container.postChanges.collect { change ->
                 _state.value = when (change) {
                     is PostChange.Deleted -> _state.value.copy(
-                        posts = _state.value.posts.filterNot { it.id == change.id }
+                        posts = _state.value.posts.filterNot { it.id == change.id },
+                        myPosts = _state.value.myPosts.filterNot { it.id == change.id }
                     )
                     is PostChange.Edited -> _state.value.copy(
                         posts = _state.value.posts.map { post ->
+                            if (post.id == change.post.id) change.post else post
+                        },
+                        myPosts = _state.value.myPosts.map { post ->
                             if (post.id == change.post.id) change.post else post
                         }
                     )
@@ -169,6 +185,149 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
                 }
             } finally {
                 _state.value = _state.value.copy(loadingMore = false)
+            }
+        }
+    }
+
+    fun ensureMyPostsLoaded() {
+        val current = _state.value
+        if (current.myPostsStarted && current.myPostsError == null) return
+        refreshMyPosts()
+    }
+
+    fun refreshMyPosts() {
+        if (myPostsJob?.isActive == true) return
+        val session = container.sessionManager.current
+        if (session == null) {
+            _state.value = _state.value.copy(
+                myPostsInitialLoading = false,
+                myPostsRefreshing = false,
+                authExpired = true,
+                myPostsError = "登录状态已失效，请重新登录"
+            )
+            return
+        }
+        val hasPosts = _state.value.myPosts.isNotEmpty()
+        _state.value = _state.value.copy(
+            myPostsStarted = true,
+            myPostsInitialLoading = !hasPosts,
+            myPostsRefreshing = hasPosts,
+            myPostsError = null,
+            myPostsLoadMoreError = null,
+            authExpired = false
+        )
+        myPostsJob = viewModelScope.launch {
+            try {
+                val previousIds = _state.value.myPosts.mapTo(HashSet()) { it.id }
+                val page = container.api.fetchProfile(session, session.uid, 1)
+                val items = page.posts.distinctBy { it.id }
+                val notice = if (previousIds.isNotEmpty()) {
+                    val newCount = items.count { it.id !in previousIds }
+                    if (newCount > 0) "更新了 $newCount 条新微博" else "已是最新微博"
+                } else if (items.isNotEmpty()) {
+                    "更新了 ${items.size} 条新微博"
+                } else {
+                    null
+                }
+                myPostsNextPage = page.nextPage.coerceAtLeast(2)
+                myPostsNextSinceId = page.nextSinceId
+                myPostsSinceMode = !page.nextSinceId.isNullOrBlank()
+                _state.value = _state.value.copy(
+                    myPosts = items,
+                    myPostsInitialLoading = false,
+                    myPostsRefreshing = false,
+                    myPostsError = null,
+                    myPostsLoadMoreError = null,
+                    myPostsEndReached = !page.hasMore || items.isEmpty(),
+                    authExpired = false,
+                    refreshCount = _state.value.refreshCount + 1,
+                    newPostNotice = notice
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (error is AuthenticationException) {
+                    _state.value = _state.value.copy(
+                        authExpired = true,
+                        myPostsError = authMessage(error),
+                        myPostsInitialLoading = false,
+                        myPostsRefreshing = false
+                    )
+                } else {
+                    _state.value = _state.value.copy(
+                        myPostsError = if (!hasPosts) errorMessage(error) else null,
+                        myPostsLoadMoreError = if (hasPosts) errorMessage(error) else null,
+                        myPostsInitialLoading = false,
+                        myPostsRefreshing = false
+                    )
+                }
+            } finally {
+                _state.value = _state.value.copy(
+                    myPostsInitialLoading = false,
+                    myPostsRefreshing = false
+                )
+            }
+        }
+    }
+
+    fun loadMoreMyPosts() {
+        if (myPostsJob?.isActive == true) return
+        val current = _state.value
+        if (current.myPostsInitialLoading ||
+            current.myPostsRefreshing ||
+            current.myPostsLoadingMore ||
+            current.myPostsEndReached
+        ) return
+        val session = container.sessionManager.current ?: run {
+            _state.value = current.copy(authExpired = true, myPostsError = "登录状态已失效，请重新登录")
+            return
+        }
+        val requestedPage = myPostsNextPage
+        val requestedSinceId = if (myPostsSinceMode) myPostsNextSinceId else null
+        if (myPostsSinceMode && requestedSinceId.isNullOrBlank()) {
+            _state.value = current.copy(myPostsEndReached = true)
+            return
+        }
+        _state.value = current.copy(myPostsLoadingMore = true, myPostsLoadMoreError = null)
+        myPostsJob = viewModelScope.launch {
+            try {
+                val page = container.api.fetchProfile(
+                    session = session,
+                    uid = session.uid,
+                    page = requestedPage,
+                    sinceId = requestedSinceId
+                )
+                val existing = _state.value.myPosts
+                val merged = (existing + page.posts).distinctBy { it.id }
+                val added = merged.size - existing.size
+                myPostsNextPage = page.nextPage.coerceAtLeast(requestedPage + 1)
+                myPostsNextSinceId = page.nextSinceId
+                if (!page.nextSinceId.isNullOrBlank()) myPostsSinceMode = true
+                val noProgress = added == 0 ||
+                    (myPostsSinceMode && (page.nextSinceId.isNullOrBlank() || page.nextSinceId == requestedSinceId))
+                _state.value = _state.value.copy(
+                    myPosts = merged,
+                    myPostsLoadingMore = false,
+                    myPostsLoadMoreError = null,
+                    myPostsEndReached = !page.hasMore || page.posts.isEmpty() || noProgress
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (error is AuthenticationException) {
+                    _state.value = _state.value.copy(
+                        authExpired = true,
+                        myPostsError = authMessage(error),
+                        myPostsLoadingMore = false
+                    )
+                } else {
+                    _state.value = _state.value.copy(
+                        myPostsLoadMoreError = errorMessage(error),
+                        myPostsLoadingMore = false
+                    )
+                }
+            } finally {
+                _state.value = _state.value.copy(myPostsLoadingMore = false)
             }
         }
     }

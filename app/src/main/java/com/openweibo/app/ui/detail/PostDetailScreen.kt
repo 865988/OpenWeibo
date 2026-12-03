@@ -277,6 +277,7 @@ fun PostDetailScreen(
                 DetailTab.Comments -> state.comments.loading && state.comments.items.isNotEmpty()
                 DetailTab.Reposts -> state.reposts.loading && state.reposts.items.isNotEmpty()
             }
+            com.openweibo.app.ui.components.PlayRefreshSoundOnComplete(isRefreshing = isRefreshing)
 
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
