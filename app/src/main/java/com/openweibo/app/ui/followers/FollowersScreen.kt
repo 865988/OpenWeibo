@@ -203,16 +203,14 @@ private fun FollowersTopBar(
             tint = colors.textDim
         )
         Spacer(Modifier.width(4.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = copy.title,
-                color = colors.text,
-                fontSize = 18.sp,
-                lineHeight = 23.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            MonoLabel("${copy.english} / @${session.screenName}", size = 8.5)
-        }
+        Text(
+            text = copy.title,
+            color = colors.text,
+            fontSize = 18.sp,
+            lineHeight = 23.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -255,27 +253,32 @@ private fun FollowersList(
                 modifier = Modifier
                     .fillMaxWidth()
                     .appPanel()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(6.dp)
+                        .size(7.dp)
                         .clip(CircleShape)
                         .background(AppTheme.colors.success)
                 )
                 Spacer(Modifier.width(8.dp))
-                MonoLabel(
+                Text(
                     text = if (state.total > 0) {
                         "共 ${TimeUtils.formatCount(state.total)} ${copy.totalUnit}"
                     } else {
-                        "${copy.english} LIST"
+                        copy.title
                     },
-                    color = AppTheme.colors.textDim,
-                    size = 9
+                    color = AppTheme.colors.text,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium
                 )
                 Spacer(Modifier.weight(1f))
-                MonoLabel("已加载 ${state.users.size}", size = 8.5)
+                Text(
+                    text = "已加载 ${state.users.size}",
+                    color = AppTheme.colors.textFaint,
+                    fontSize = 12.5.sp
+                )
             }
         }
 
