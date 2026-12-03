@@ -359,12 +359,12 @@ private fun MessageBubble(message: ChatMessage, peerAvatar: String) {
                         if (message.text.isNotBlank()) Spacer(Modifier.height(6.dp))
                     }
                     if (message.text.isNotBlank()) {
-                        Text(
+                        com.openweibo.app.ui.components.WeiboRichText(
                             text = message.text,
                             color = if (outgoing) colors.text else colors.textDim,
-                            fontFamily = FontFamily.Default,
                             fontSize = 13.5.sp,
-                            lineHeight = 20.sp
+                            lineHeight = 20.sp,
+                            accentColor = colors.accent
                         )
                     }
                 }

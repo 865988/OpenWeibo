@@ -85,7 +85,7 @@ class WeiboChatApi(
                     uid = uid,
                     screenName = user.str("screen_name", "name").ifBlank { "微博用户" },
                     avatarUrl = user.str("avatar_large", "profile_image_url", "avatar_hd"),
-                    lastMessage = item.str("text"),
+                    lastMessage = WeiboText.plain(item.str("text")),
                     updatedAtMillis = parseFlexibleTime(item.str("created_at")),
                     unreadCount = item.str("unread").toIntOrNull() ?: 0
                 )
@@ -354,7 +354,7 @@ class WeiboChatApi(
     private fun parseMessage(item: JsonObject?, selfUid: String): ChatMessage? {
         if (item == null) return null
         val id = item.str("id", "idstr")
-        val text = item.str("text")
+        val text = WeiboText.plain(item.str("text"))
         val senderId = item.str("sender_id")
         val senderName = item.str("sender_screen_name")
         val mediaType = item.str("media_type").toIntOrNull() ?: 0
