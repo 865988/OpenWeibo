@@ -47,9 +47,13 @@ class MessageViewModel(private val container: AppContainer) : ViewModel() {
     private var chatJob: Job? = null
     private val categoryJobs = mutableMapOf<NotificationKind, Job>()
 
-    fun selectTab(kind: NotificationKind) {
+    fun selectTab(kind: NotificationKind, forceRefresh: Boolean = false) {
         _state.value = _state.value.copy(tab = kind)
-        ensureLoaded(kind)
+        if (forceRefresh) {
+            refreshTab(kind)
+        } else {
+            ensureLoaded(kind)
+        }
     }
 
     fun ensureLoaded(kind: NotificationKind = _state.value.tab) {
@@ -63,13 +67,16 @@ class MessageViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun refreshCurrent() {
-        val kind = _state.value.tab
+    fun refreshTab(kind: NotificationKind) {
         if (kind == NotificationKind.DirectMessage) {
             loadConversations()
         } else {
             loadCategory(kind, page = 1, append = false)
         }
+    }
+
+    fun refreshCurrent() {
+        refreshTab(_state.value.tab)
     }
 
     fun loadMore() {

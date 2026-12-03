@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,13 +30,15 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.PeopleOutline
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,11 +56,15 @@ import com.openweibo.app.ui.components.Hairline
 import com.openweibo.app.ui.components.IconAction
 import com.openweibo.app.ui.components.MonoLabel
 import com.openweibo.app.ui.components.OutlineButton
+import com.openweibo.app.ui.components.PlayRefreshSoundOnComplete
 import com.openweibo.app.ui.components.appPanel
 import com.openweibo.app.ui.theme.AppTheme
 import androidx.compose.ui.text.font.FontFamily
 import com.openweibo.app.ui.theme.monoStyle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FollowersScreen(
     session: Session,
@@ -79,6 +86,9 @@ fun FollowersScreen(
     }
     BackHandler(onBack = onClose)
 
+    val refreshing = state.loading && state.users.isNotEmpty()
+    PlayRefreshSoundOnComplete(isRefreshing = refreshing)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -88,13 +98,13 @@ fun FollowersScreen(
         FollowersTopBar(
             session = session,
             copy = copy,
-            busy = state.loading,
-            onClose = onClose,
-            onRefresh = { viewModel.refresh() }
+            onClose = onClose
         )
         Hairline()
 
-        Box(
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { viewModel.refresh() },
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -144,8 +154,7 @@ private data class FollowersCopy(
     val totalUnit: String,
     val loadingLabel: String,
     val endLabel: String,
-    val loadMoreLabel: String,
-    val refreshDescription: String
+    val loadMoreLabel: String
 )
 
 private fun followersCopy(mode: FollowersMode): FollowersCopy = when (mode) {
@@ -158,8 +167,7 @@ private fun followersCopy(mode: FollowersMode): FollowersCopy = when (mode) {
         totalUnit = "位粉丝",
         loadingLabel = "LOADING FOLLOWERS",
         endLabel = "END OF FOLLOWERS",
-        loadMoreLabel = "加载更多粉丝",
-        refreshDescription = "刷新粉丝列表"
+        loadMoreLabel = "加载更多粉丝"
     )
 
     FollowersMode.Following -> FollowersCopy(
@@ -171,8 +179,7 @@ private fun followersCopy(mode: FollowersMode): FollowersCopy = when (mode) {
         totalUnit = "个关注",
         loadingLabel = "LOADING FOLLOWING",
         endLabel = "END OF FOLLOWING",
-        loadMoreLabel = "加载更多关注",
-        refreshDescription = "刷新关注列表"
+        loadMoreLabel = "加载更多关注"
     )
 }
 
@@ -180,9 +187,7 @@ private fun followersCopy(mode: FollowersMode): FollowersCopy = when (mode) {
 private fun FollowersTopBar(
     session: Session,
     copy: FollowersCopy,
-    busy: Boolean,
-    onClose: () -> Unit,
-    onRefresh: () -> Unit
+    onClose: () -> Unit
 ) {
     val colors = AppTheme.colors
     Row(
@@ -208,23 +213,6 @@ private fun FollowersTopBar(
             )
             MonoLabel("${copy.english} / @${session.screenName}", size = 8.5)
         }
-        if (busy) {
-            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    color = colors.textFaint,
-                    strokeWidth = 1.5.dp
-                )
-            }
-        } else {
-            IconAction(
-                icon = Icons.Outlined.Refresh,
-                contentDescription = copy.refreshDescription,
-                onClick = onRefresh,
-                tint = colors.textFaint,
-                iconSize = 17.dp
-            )
-        }
     }
 }
 
@@ -235,7 +223,29 @@ private fun FollowersList(
     onOpenUser: (WeiboUser) -> Unit,
     onLoadMore: () -> Unit
 ) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState, state.users.size, state.endReached, state.loadingMore, state.loading) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
+        }
+            .distinctUntilChanged()
+            .filter { it }
+            .collect {
+                if (state.users.isNotEmpty() &&
+                    !state.endReached &&
+                    !state.loadingMore &&
+                    !state.loading &&
+                    state.loadMoreError == null
+                ) {
+                    onLoadMore()
+                }
+            }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)

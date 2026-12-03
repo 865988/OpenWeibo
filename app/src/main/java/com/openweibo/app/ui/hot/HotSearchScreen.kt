@@ -106,7 +106,11 @@ fun HotSearchScreen(
             CategoryStrip(
                 selected = state.category,
                 onSelect = { category ->
-                    if (category != state.category) viewModel.selectCategory(category)
+                    if (category != state.category) {
+                        viewModel.selectCategory(category)
+                    } else {
+                        viewModel.refresh()
+                    }
                 }
             )
             Hairline()

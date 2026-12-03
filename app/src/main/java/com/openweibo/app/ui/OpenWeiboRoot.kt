@@ -1723,9 +1723,20 @@ private fun MainScaffold(
                     hasUpdate = hasUpdate,
                     onSelect = { target ->
                         tab = target
-                        if (target == MainTab.Timeline) {
-                            feedScrollToTopToken += 1
-                            feedViewModel.refresh()
+                        when (target) {
+                            MainTab.Timeline -> {
+                                feedScrollToTopToken += 1
+                                feedViewModel.refresh()
+                            }
+                            MainTab.Chat -> {
+                                if (chatThread == null) {
+                                    messageViewModel.refreshCurrent()
+                                }
+                            }
+                            MainTab.Hot -> {
+                                hotViewModel.refresh()
+                            }
+                            MainTab.Account -> Unit
                         }
                     }
                 )

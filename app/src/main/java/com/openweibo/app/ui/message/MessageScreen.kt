@@ -101,10 +101,10 @@ fun MessageScreen(
     LaunchedEffect(state.authExpired) {
         if (state.authExpired) onLoginExpired()
     }
-    // A tab tap animates the pager; a swipe moves the pager and updates the tab.
+    // A tab tap animates the pager; a swipe moves the pager and refreshes the tab.
     LaunchedEffect(pagerState.currentPage) {
         val target = tabs[pagerState.currentPage.coerceIn(0, tabs.lastIndex)]
-        if (target != state.tab) viewModel.selectTab(target)
+        if (target != state.tab) viewModel.selectTab(target, forceRefresh = true)
     }
 
     Column(
@@ -130,7 +130,11 @@ fun MessageScreen(
                     label = kind.label,
                     selected = kind == tab,
                     onClick = {
-                        scope.launch { pagerState.animateScrollToPage(index) }
+                        if (kind == tab) {
+                            viewModel.refreshTab(kind)
+                        } else {
+                            scope.launch { pagerState.animateScrollToPage(index) }
+                        }
                     }
                 )
             }
