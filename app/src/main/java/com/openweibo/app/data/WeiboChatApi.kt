@@ -115,8 +115,14 @@ class WeiboChatApi(
         val selfUid = data?.get("users").asObjOrNull()
             ?.keys?.firstOrNull { it == myUidFromSession(session) }
             .orEmpty()
-        val messages = msgs.mapNotNull { parseMessage(it as? JsonObject, selfUid) }
-        // `since_id` pages *backwards*: older messages come in the same shape.
+        val messages = msgs
+            .mapNotNull { parseMessage(it as? JsonObject, selfUid) }
+            .distinctBy { it.id }
+            .sortedWith(
+                compareBy<ChatMessage> { it.createdAtMillis }
+                    .thenBy { it.id.toLongOrNull() ?: 0L }
+            )
+        // `since_id` pages *backwards*: oldest message id is first after chronological sort.
         ChatPage(
             messages = messages,
             nextCursor = messages.firstOrNull { it.id.isNotBlank() }?.id,

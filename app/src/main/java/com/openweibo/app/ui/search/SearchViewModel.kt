@@ -18,10 +18,14 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 
 import com.openweibo.app.data.HotCategory
+import com.openweibo.app.data.WeiboUser
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 data class SearchUiState(
     val query: String = "",
     val posts: List<WeiboPost> = emptyList(),
+    val users: List<WeiboUser> = emptyList(),
     val hotTopics: List<String> = emptyList(),
     val initialLoading: Boolean = false,
     val refreshing: Boolean = false,
@@ -109,6 +113,7 @@ class SearchViewModel(
         _state.value = _state.value.copy(
             query = cleaned,
             posts = emptyList(),
+            users = emptyList(),
             initialLoading = true,
             refreshing = false,
             error = null,
@@ -126,6 +131,7 @@ class SearchViewModel(
         _state.value = _state.value.copy(
             query = "",
             posts = emptyList(),
+            users = emptyList(),
             initialLoading = false,
             refreshing = false,
             error = null,
@@ -154,10 +160,10 @@ class SearchViewModel(
             )
             return
         }
-        val hasPosts = _state.value.posts.isNotEmpty()
+        val hasContent = _state.value.posts.isNotEmpty() || _state.value.users.isNotEmpty()
         _state.value = _state.value.copy(
-            initialLoading = !hasPosts,
-            refreshing = hasPosts,
+            initialLoading = !hasContent,
+            refreshing = hasContent,
             error = null,
             loadMoreError = null,
             authExpired = false
@@ -165,10 +171,20 @@ class SearchViewModel(
         val currentQuery = activeQuery
         loadJob = viewModelScope.launch {
             try {
-                val page = container.api.fetchSearch(session, currentQuery, 1)
+                val (page, matchedUsers) = coroutineScope {
+                    val postsDeferred = async {
+                        container.api.fetchSearch(session, currentQuery, 1)
+                    }
+                    val usersDeferred = async {
+                        runCatching { container.api.searchUsers(session, currentQuery) }
+                            .getOrDefault(emptyList())
+                    }
+                    postsDeferred.await() to usersDeferred.await()
+                }
                 nextPage = page.nextPage
                 _state.value = _state.value.copy(
                     posts = page.posts,
+                    users = matchedUsers,
                     initialLoading = false,
                     refreshing = false,
                     error = null,

@@ -55,37 +55,57 @@ class ChatThreadViewModel(
         loadLatest()
     }
 
-    fun refresh() = loadLatest()
+    fun refresh() = loadLatest(silent = false)
 
-    private fun loadLatest() {
+    fun silentRefresh() = loadLatest(silent = true)
+
+    private fun loadLatest(silent: Boolean = false) {
         if (job?.isActive == true) return
         val session = container.sessionManager.current ?: run {
-            _state.value = _state.value.copy(
-                loading = false, authExpired = true,
-                error = "登录状态已失效，请重新登录"
-            )
+            if (!silent) {
+                _state.value = _state.value.copy(
+                    loading = false, authExpired = true,
+                    error = "登录状态已失效，请重新登录"
+                )
+            }
             return
         }
-        _state.value = _state.value.copy(loading = true, error = null)
+        if (!silent) {
+            _state.value = _state.value.copy(loading = true, error = null)
+        }
         job = viewModelScope.launch {
             try {
                 val page = container.chatApi.fetchMessages(session, peerUid, sinceId = null)
-                oldestCursor = page.messages.firstOrNull { it.id.isNotBlank() }?.id
+                val existing = _state.value.messages.filterNot { it.id.startsWith("local-") }
+                val merged = if (silent && existing.isNotEmpty()) {
+                    (existing + page.messages)
+                        .associateBy { it.id }
+                        .values
+                        .sortedWith(
+                            compareBy<ChatMessage> { it.createdAtMillis }
+                                .thenBy { it.id.toLongOrNull() ?: 0L }
+                        )
+                } else {
+                    page.messages
+                }
+                oldestCursor = merged.firstOrNull { it.id.isNotBlank() }?.id
                 _state.value = _state.value.copy(
-                    messages = page.messages,
+                    messages = merged,
                     loading = false,
                     error = null,
-                    hasOlder = page.messages.isNotEmpty(),
+                    hasOlder = merged.isNotEmpty(),
                     peerName = _state.value.peerName.ifBlank { page.peerTitle }
                 )
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _state.value = _state.value.copy(
-                    loading = false,
-                    error = messageFor(error),
-                    authExpired = error is AuthenticationException
-                )
+                if (!silent) {
+                    _state.value = _state.value.copy(
+                        loading = false,
+                        error = messageFor(error),
+                        authExpired = error is AuthenticationException
+                    )
+                }
             }
         }
     }
@@ -106,9 +126,15 @@ class ChatThreadViewModel(
                 if (older.isEmpty()) {
                     _state.value = _state.value.copy(loadingOlder = false, hasOlder = false)
                 } else {
-                    oldestCursor = older.firstOrNull { it.id.isNotBlank() }?.id ?: cursor
+                    val combined = (older + _state.value.messages)
+                        .distinctBy { it.id }
+                        .sortedWith(
+                            compareBy<ChatMessage> { it.createdAtMillis }
+                                .thenBy { it.id.toLongOrNull() ?: 0L }
+                        )
+                    oldestCursor = combined.firstOrNull { it.id.isNotBlank() }?.id ?: cursor
                     _state.value = _state.value.copy(
-                        messages = older + _state.value.messages,
+                        messages = combined,
                         loadingOlder = false
                     )
                 }
@@ -140,6 +166,7 @@ class ChatThreadViewModel(
                 val token = container.chatApi.writeToken(session)
                 val sent = container.chatApi.sendText(session, peerUid, body, token)
                 appendSent(sent, body)
+                schedulePostSendRefresh()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -195,6 +222,7 @@ class ChatThreadViewModel(
                         if (file.isGif) "[动图]" else "[图片]"
                     )
                 }
+                schedulePostSendRefresh()
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -224,6 +252,13 @@ class ChatThreadViewModel(
             messages = _state.value.messages + message.copy(outgoing = true),
             feedback = null
         )
+    }
+
+    private fun schedulePostSendRefresh() {
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(1500)
+            silentRefresh()
+        }
     }
 
     fun consumeFeedback() {

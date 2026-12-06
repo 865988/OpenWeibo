@@ -85,6 +85,8 @@ fun ProfileScreen(
     currentUid: String,
     onManagePost: (WeiboPost) -> Unit,
     onSendMessage: (WeiboUser) -> Unit,
+    onOpenFollowers: (WeiboUser) -> Unit = {},
+    onOpenFollowing: (WeiboUser) -> Unit = {},
     onSnackbar: (String) -> Unit,
     onLoginExpired: () -> Unit
 ) {
@@ -168,7 +170,9 @@ fun ProfileScreen(
                         user = user,
                         state = state,
                         onToggleFollow = { viewModel.toggleFollow() },
-                        onSendMessage = { onSendMessage(user) }
+                        onSendMessage = { onSendMessage(user) },
+                        onOpenFollowers = { onOpenFollowers(user) },
+                        onOpenFollowing = { onOpenFollowing(user) }
                     )
                 }
 
@@ -256,19 +260,17 @@ private fun ProfileTopBar(
             tint = colors.textDim
         )
         Spacer(Modifier.width(4.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = user.screenName,
-                color = colors.text,
-                fontFamily = FontFamily.Default,
-                fontSize = 17.sp,
-                lineHeight = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            MonoLabel("PROFILE / UID ${user.id.ifBlank { "UNKNOWN" }}", size = 8.5)
-        }
+        Text(
+            text = user.screenName,
+            color = colors.text,
+            fontFamily = FontFamily.Default,
+            fontSize = 18.sp,
+            lineHeight = 23.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -277,7 +279,9 @@ private fun ProfileHeader(
     user: WeiboUser,
     state: ProfileUiState,
     onToggleFollow: () -> Unit,
-    onSendMessage: () -> Unit
+    onSendMessage: () -> Unit,
+    onOpenFollowers: () -> Unit,
+    onOpenFollowing: () -> Unit
 ) {
     val colors = AppTheme.colors
     Column(
@@ -290,7 +294,7 @@ private fun ProfileHeader(
             Avatar(
                 url = user.avatarUrl,
                 name = user.screenName,
-                size = 62.dp
+                size = 56.dp
             )
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -317,25 +321,14 @@ private fun ProfileHeader(
                     }
                 }
                 if (user.verifiedReason.isNotBlank()) {
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = user.verifiedReason,
-                        color = colors.highlight.copy(alpha = 0.75f),
-                        fontSize = 10.5.sp,
-                        maxLines = 1,
+                        color = colors.highlight.copy(alpha = 0.85f),
+                        fontSize = 12.sp,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-                Spacer(Modifier.height(5.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(colors.success)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    MonoLabel("WEIBO PROFILE / NATIVE VIEW", size = 8)
                 }
             }
         }
@@ -345,8 +338,8 @@ private fun ProfileHeader(
             Text(
                 text = user.description,
                 color = colors.textDim,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
+                fontSize = 12.5.sp,
+                lineHeight = 19.sp,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis
             )
@@ -355,18 +348,23 @@ private fun ProfileHeader(
         Spacer(Modifier.height(14.dp))
         Hairline()
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-            ProfileStat("粉丝", TimeUtils.formatCount(user.followersCount))
-            ProfileStat("微博", TimeUtils.formatCount(user.statusesCount))
-            if (user.followingCount > 0L) {
-                ProfileStat("关注", TimeUtils.formatCount(user.followingCount))
-            }
-            Spacer(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             ProfileStat(
-                label = "已加载",
-                value = state.posts.size.toString(),
-                alignEnd = true
+                label = "粉丝",
+                value = TimeUtils.formatCount(user.followersCount),
+                onClick = if (user.id.isNotBlank()) onOpenFollowers else null
             )
+            ProfileStat(
+                label = "微博",
+                value = TimeUtils.formatCount(user.statusesCount)
+            )
+            if (user.followingCount > 0L) {
+                ProfileStat(
+                    label = "关注",
+                    value = TimeUtils.formatCount(user.followingCount),
+                    onClick = if (user.id.isNotBlank()) onOpenFollowing else null
+                )
+            }
         }
         if (!state.isSelf && user.id.isNotBlank()) {
             Spacer(Modifier.height(13.dp))
@@ -498,10 +496,21 @@ private fun MessageButton(onClick: () -> Unit) {
 private fun ProfileStat(
     label: String,
     value: String,
-    alignEnd: Boolean = false
+    alignEnd: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
     val colors = AppTheme.colors
-    Column(horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start) {
+    Column(
+        modifier = if (onClick != null) {
+            Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+        } else {
+            Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+        },
+        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start
+    ) {
         Text(
             text = value,
             color = colors.text,

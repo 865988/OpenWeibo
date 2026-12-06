@@ -199,8 +199,8 @@ private sealed interface OverlayTarget {
     ) : OverlayTarget
     data class Profile(val user: WeiboUser) : OverlayTarget
     data class Search(val query: String) : OverlayTarget
-    data object Followers : OverlayTarget
-    data object Following : OverlayTarget
+    data class Followers(val user: WeiboUser) : OverlayTarget
+    data class Following(val user: WeiboUser) : OverlayTarget
     data object History : OverlayTarget
     data class Compose(val initialMedia: List<MediaFile> = emptyList()) : OverlayTarget
     data class Edit(val post: WeiboPost, val editable: EditablePost) : OverlayTarget
@@ -831,8 +831,8 @@ fun OpenWeiboRoot(
                     onOpenHotItem = { item ->
                         pushOverlay(OverlayTarget.Search(item.title))
                     },
-                    onOpenFollowers = { pushOverlay(OverlayTarget.Followers) },
-                    onOpenFollowing = { pushOverlay(OverlayTarget.Following) },
+                    onOpenFollowers = { pushOverlay(OverlayTarget.Followers(currentSession.toWeiboUser())) },
+                    onOpenFollowing = { pushOverlay(OverlayTarget.Following(currentSession.toWeiboUser())) },
                     onOpenHistory = { pushOverlay(OverlayTarget.History) },
                     feedRefreshToken = feedRefreshToken,
                     onCompose = { pushOverlay(OverlayTarget.Compose()) },
@@ -969,6 +969,12 @@ fun OpenWeiboRoot(
                                         closeOverlays()
                                         pendingMessageUser = user
                                     },
+                                    onOpenFollowers = { user ->
+                                        pushOverlay(OverlayTarget.Followers(user))
+                                    },
+                                    onOpenFollowing = { user ->
+                                        pushOverlay(OverlayTarget.Following(user))
+                                    },
                                     onSnackbar = { notify(it) },
                                     onLoginExpired = {
                                         closeOverlays()
@@ -978,12 +984,14 @@ fun OpenWeiboRoot(
                                 )
                             }
 
-                            OverlayTarget.Followers -> {
+                            is OverlayTarget.Followers -> {
+                                val targetUser = target.user
+                                val isSelf = targetUser.id.trim() == currentSession.uid.trim()
                                 val followersViewModel: FollowersViewModel = viewModel(
-                                    key = "followers-$sessionKey",
+                                    key = "followers-$sessionKey-${targetUser.id}",
                                     factory = FollowersViewModel.factory(
                                         container,
-                                        currentSession.uid
+                                        targetUser.id
                                     )
                                 )
                                 FollowersScreen(
@@ -995,16 +1003,20 @@ fun OpenWeiboRoot(
                                         closeOverlays()
                                         container.sessionManager.clear()
                                         notify("登录已过期，请重新登录")
-                                    }
+                                    },
+                                    targetName = targetUser.screenName,
+                                    isSelf = isSelf
                                 )
                             }
 
-                            OverlayTarget.Following -> {
+                            is OverlayTarget.Following -> {
+                                val targetUser = target.user
+                                val isSelf = targetUser.id.trim() == currentSession.uid.trim()
                                 val followingViewModel: FollowersViewModel = viewModel(
-                                    key = "following-$sessionKey",
+                                    key = "following-$sessionKey-${targetUser.id}",
                                     factory = FollowersViewModel.factory(
                                         container,
-                                        currentSession.uid,
+                                        targetUser.id,
                                         FollowersMode.Following
                                     )
                                 )
@@ -1018,7 +1030,9 @@ fun OpenWeiboRoot(
                                         container.sessionManager.clear()
                                         notify("登录已过期，请重新登录")
                                     },
-                                    mode = FollowersMode.Following
+                                    mode = FollowersMode.Following,
+                                    targetName = targetUser.screenName,
+                                    isSelf = isSelf
                                 )
                             }
 

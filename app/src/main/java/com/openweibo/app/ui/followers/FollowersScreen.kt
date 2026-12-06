@@ -72,11 +72,13 @@ fun FollowersScreen(
     onClose: () -> Unit,
     onOpenUser: (WeiboUser) -> Unit,
     onLoginExpired: () -> Unit,
-    mode: FollowersMode = FollowersMode.Followers
+    mode: FollowersMode = FollowersMode.Followers,
+    targetName: String = "",
+    isSelf: Boolean = true
 ) {
     val colors = AppTheme.colors
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val copy = followersCopy(mode)
+    val copy = followersCopy(mode, targetName = targetName, isSelf = isSelf)
 
     LaunchedEffect(Unit) {
         viewModel.start(refresh = true)
@@ -157,12 +159,20 @@ private data class FollowersCopy(
     val loadMoreLabel: String
 )
 
-private fun followersCopy(mode: FollowersMode): FollowersCopy = when (mode) {
+private fun followersCopy(
+    mode: FollowersMode,
+    targetName: String = "",
+    isSelf: Boolean = true
+): FollowersCopy = when (mode) {
     FollowersMode.Followers -> FollowersCopy(
-        title = "粉丝",
+        title = if (isSelf || targetName.isBlank()) "粉丝" else "${targetName}的粉丝",
         english = "FOLLOWERS",
-        emptyTitle = "还没有粉丝",
-        emptyBody = "当其他微博用户关注你后，他们会出现在这里。",
+        emptyTitle = "还没有可见粉丝",
+        emptyBody = if (isSelf) {
+            "当其他微博用户关注你后，他们会出现在这里。"
+        } else {
+            "该用户暂无公开可见的粉丝列表。"
+        },
         errorTitle = "粉丝列表暂时不可用",
         totalUnit = "位粉丝",
         loadingLabel = "LOADING FOLLOWERS",
@@ -171,10 +181,14 @@ private fun followersCopy(mode: FollowersMode): FollowersCopy = when (mode) {
     )
 
     FollowersMode.Following -> FollowersCopy(
-        title = "我的关注",
+        title = if (isSelf || targetName.isBlank()) "我的关注" else "${targetName}的关注",
         english = "FOLLOWING",
-        emptyTitle = "还没有关注",
-        emptyBody = "你关注的微博账号会出现在这里。",
+        emptyTitle = "还没有可见关注",
+        emptyBody = if (isSelf) {
+            "你关注的微博账号会出现在这里。"
+        } else {
+            "该用户暂无公开可见的关注列表。"
+        },
         errorTitle = "关注列表暂时不可用",
         totalUnit = "个关注",
         loadingLabel = "LOADING FOLLOWING",

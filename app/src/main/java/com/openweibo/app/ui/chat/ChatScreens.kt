@@ -92,14 +92,23 @@ fun ChatThreadScreen(
     val listState = rememberLazyListState()
     var draft by rememberSaveable { mutableStateOf("") }
 
-    LaunchedEffect(Unit) { viewModel.start() }
-    // Only jump to the newest message when the list grows at the *end*, so loading
-    // older history (prepended) doesn't yank the viewport away.
+    LaunchedEffect(Unit) {
+        viewModel.start()
+        while (true) {
+            kotlinx.coroutines.delay(10_000)
+            viewModel.silentRefresh()
+        }
+    }
+    // Jump to the newest message on initial load and when new messages arrive at the end.
     var lastCount by remember { mutableIntStateOf(0) }
     LaunchedEffect(state.messages.size) {
         val size = state.messages.size
-        if (size > lastCount && lastCount > 0 && !state.loadingOlder) {
-            listState.animateScrollToItem(state.messages.lastIndex)
+        if (size > lastCount && !state.loadingOlder) {
+            if (lastCount == 0) {
+                listState.scrollToItem(state.messages.lastIndex)
+            } else {
+                listState.animateScrollToItem(state.messages.lastIndex)
+            }
         }
         lastCount = size
     }
@@ -159,17 +168,15 @@ fun ChatThreadScreen(
                 modifier = Modifier.clip(CircleShape)
             )
             Spacer(Modifier.width(9.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = state.peerName.ifBlank { "私信" },
-                    color = colors.text,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                MonoLabel("DIRECT MESSAGE", size = 8)
-            }
+            Text(
+                text = state.peerName.ifBlank { "私信" },
+                color = colors.text,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
         }
         Hairline()
 

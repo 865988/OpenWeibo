@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.History
@@ -151,11 +152,13 @@ fun SearchScreen(
     BackHandler(onBack = onClose)
 
     var draftQuery by remember(query) { mutableStateOf(query) }
+    var activeTab by remember(state.query) { mutableStateOf(0) } // 0 = 综合, 1 = 用户
 
     fun executeSearch(term: String) {
         val trimmed = term.trim()
         if (trimmed.isBlank()) return
         draftQuery = trimmed
+        activeTab = 0
         keyboardController?.hide()
         viewModel.submitQuery(trimmed)
     }
@@ -186,6 +189,29 @@ fun SearchScreen(
                 onSubmit = { executeSearch(draftQuery) }
             )
 
+            if (state.query.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.surface)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    com.openweibo.app.ui.components.FilterPill(
+                        label = "综合",
+                        selected = activeTab == 0,
+                        onClick = { activeTab = 0 }
+                    )
+                    com.openweibo.app.ui.components.FilterPill(
+                        label = if (state.users.isNotEmpty()) "用户 (${state.users.size})" else "用户",
+                        selected = activeTab == 1,
+                        onClick = { activeTab = 1 }
+                    )
+                }
+                Hairline()
+            }
+
             when {
                 state.query.isBlank() && state.posts.isEmpty() -> {
                     ShareSearchLanding(
@@ -200,11 +226,11 @@ fun SearchScreen(
                     )
                 }
 
-                state.initialLoading && state.posts.isEmpty() -> {
+                state.initialLoading && state.posts.isEmpty() && state.users.isEmpty() -> {
                     SearchLoading()
                 }
 
-                state.authExpired && state.posts.isEmpty() -> {
+                state.authExpired && state.posts.isEmpty() && state.users.isEmpty() -> {
                     EmptyState(
                         icon = Icons.Outlined.Lock,
                         title = "登录已过期",
@@ -214,7 +240,7 @@ fun SearchScreen(
                     )
                 }
 
-                state.error != null && state.posts.isEmpty() -> {
+                state.error != null && state.posts.isEmpty() && state.users.isEmpty() -> {
                     EmptyState(
                         icon = Icons.Outlined.CloudOff,
                         title = "搜索暂时不可用",
@@ -224,7 +250,44 @@ fun SearchScreen(
                     )
                 }
 
-                state.posts.isEmpty() -> {
+                activeTab == 1 -> {
+                    com.openweibo.app.ui.components.PlayRefreshSoundOnComplete(isRefreshing = state.refreshing)
+                    PullToRefreshBox(
+                        isRefreshing = state.refreshing,
+                        onRefresh = { viewModel.refresh() },
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        if (state.users.isEmpty()) {
+                            EmptyState(
+                                icon = Icons.Outlined.Search,
+                                title = "没有找到相关用户",
+                                body = "换个昵称关键词，或者稍后下拉刷新再试。",
+                                actionLabel = "刷新",
+                                onAction = { viewModel.refresh() }
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = 12.dp,
+                                    end = 12.dp,
+                                    top = 10.dp,
+                                    bottom = 26.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(
+                                    items = state.users,
+                                    key = { "user-${it.id.ifBlank { it.screenName }}" }
+                                ) { user ->
+                                    SearchUserRowCard(user = user, onClick = { onOpenUser(user) })
+                                }
+                            }
+                        }
+                    }
+                }
+
+                state.posts.isEmpty() && state.users.isEmpty() -> {
                     EmptyState(
                         icon = Icons.Outlined.Search,
                         title = "没有找到相关微博",
@@ -252,11 +315,15 @@ fun SearchScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            item(key = "search-summary", contentType = "summary") {
-                                SearchSummary(
-                                    query = state.query,
-                                    postCount = state.posts.size
-                                )
+                            if (state.users.isNotEmpty()) {
+                                item(key = "search-users-preview", contentType = "users") {
+                                    SearchRelatedUsersCard(
+                                        users = state.users.take(3),
+                                        totalCount = state.users.size,
+                                        onOpenUser = onOpenUser,
+                                        onViewAll = { activeTab = 1 }
+                                    )
+                                }
                             }
                             items(
                                 items = state.posts,
@@ -277,11 +344,13 @@ fun SearchScreen(
                                     onManagePost = onManagePost
                                 )
                             }
-                            item(key = "search-footer", contentType = "footer") {
-                                SearchFooter(
-                                    state = state,
-                                    onRetry = { viewModel.loadMore() }
-                                )
+                            if (state.posts.isNotEmpty()) {
+                                item(key = "search-footer", contentType = "footer") {
+                                    SearchFooter(
+                                        state = state,
+                                        onRetry = { viewModel.loadMore() }
+                                    )
+                                }
                             }
                         }
                     }
@@ -678,5 +747,153 @@ private fun SearchLoading() {
             Spacer(Modifier.width(10.dp))
             MonoLabel("SEARCHING WEIBO", size = 9)
         }
+    }
+}
+
+@Composable
+private fun SearchRelatedUsersCard(
+    users: List<WeiboUser>,
+    totalCount: Int,
+    onOpenUser: (WeiboUser) -> Unit,
+    onViewAll: () -> Unit
+) {
+    val colors = AppTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surface)
+            .padding(vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "相关用户",
+                color = colors.textDim,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            if (totalCount > users.size) {
+                Text(
+                    text = "查看全部 ($totalCount) >",
+                    color = colors.accent,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onViewAll)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        users.forEachIndexed { index, user ->
+            SearchUserItemContent(
+                user = user,
+                onClick = { onOpenUser(user) },
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            )
+            if (index < users.lastIndex) {
+                Hairline(
+                    modifier = Modifier.padding(start = 66.dp, end = 14.dp),
+                    color = colors.borderSoft
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchUserRowCard(
+    user: WeiboUser,
+    onClick: () -> Unit
+) {
+    val colors = AppTheme.colors
+    SearchUserItemContent(
+        user = user,
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surface)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    )
+}
+
+@Composable
+private fun SearchUserItemContent(
+    user: WeiboUser,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AppTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .then(modifier),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        com.openweibo.app.ui.components.Avatar(
+            url = user.avatarUrl,
+            name = user.screenName,
+            size = 42.dp
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = user.screenName,
+                    color = colors.text,
+                    fontSize = 14.5.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (user.verified) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Filled.CheckCircle,
+                        contentDescription = "已认证",
+                        tint = colors.highlight,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+            val sub = user.verifiedReason.ifBlank { user.description }
+            if (sub.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = sub,
+                    color = colors.textFaint,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (user.followersCount > 0L) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "粉丝 ${com.openweibo.app.data.TimeUtils.formatCount(user.followersCount)}",
+                    color = colors.textFaint,
+                    fontSize = 11.5.sp
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Icon(
+            imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.textFaint,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
