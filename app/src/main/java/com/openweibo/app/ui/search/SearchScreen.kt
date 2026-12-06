@@ -149,16 +149,17 @@ fun SearchScreen(
             }
     }
 
-    BackHandler(onBack = onClose)
-
     var draftQuery by remember(query) { mutableStateOf(query) }
-    var activeTab by remember(state.query) { mutableStateOf(0) } // 0 = 综合, 1 = 用户
+    var showAllUsers by remember(state.query) { mutableStateOf(false) }
+
+    BackHandler(enabled = showAllUsers) { showAllUsers = false }
+    BackHandler(enabled = !showAllUsers, onBack = onClose)
 
     fun executeSearch(term: String) {
         val trimmed = term.trim()
         if (trimmed.isBlank()) return
         draftQuery = trimmed
-        activeTab = 0
+        showAllUsers = false
         keyboardController?.hide()
         viewModel.submitQuery(trimmed)
     }
@@ -185,32 +186,11 @@ fun SearchScreen(
                         viewModel.clearActiveQuery()
                     }
                 },
-                onClose = onClose,
+                onClose = {
+                    if (showAllUsers) showAllUsers = false else onClose()
+                },
                 onSubmit = { executeSearch(draftQuery) }
             )
-
-            if (state.query.isNotBlank()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.surface)
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    com.openweibo.app.ui.components.FilterPill(
-                        label = "综合",
-                        selected = activeTab == 0,
-                        onClick = { activeTab = 0 }
-                    )
-                    com.openweibo.app.ui.components.FilterPill(
-                        label = if (state.users.isNotEmpty()) "用户 (${state.users.size})" else "用户",
-                        selected = activeTab == 1,
-                        onClick = { activeTab = 1 }
-                    )
-                }
-                Hairline()
-            }
 
             when {
                 state.query.isBlank() && state.posts.isEmpty() -> {
@@ -250,38 +230,54 @@ fun SearchScreen(
                     )
                 }
 
-                activeTab == 1 -> {
+                showAllUsers -> {
                     com.openweibo.app.ui.components.PlayRefreshSoundOnComplete(isRefreshing = state.refreshing)
                     PullToRefreshBox(
                         isRefreshing = state.refreshing,
                         onRefresh = { viewModel.refresh() },
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        if (state.users.isEmpty()) {
-                            EmptyState(
-                                icon = Icons.Outlined.Search,
-                                title = "没有找到相关用户",
-                                body = "换个昵称关键词，或者稍后下拉刷新再试。",
-                                actionLabel = "刷新",
-                                onAction = { viewModel.refresh() }
-                            )
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(
-                                    start = 12.dp,
-                                    end = 12.dp,
-                                    top = 10.dp,
-                                    bottom = 26.dp
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(
-                                    items = state.users,
-                                    key = { "user-${it.id.ifBlank { it.screenName }}" }
-                                ) { user ->
-                                    SearchUserRowCard(user = user, onClick = { onOpenUser(user) })
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 12.dp,
+                                end = 12.dp,
+                                top = 10.dp,
+                                bottom = 26.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            item(key = "all-users-header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "全部相关用户 (${state.users.size})",
+                                        color = colors.textDim,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "返回综合结果",
+                                        color = colors.accent,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { showAllUsers = false }
+                                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                                    )
                                 }
+                            }
+                            items(
+                                items = state.users,
+                                key = { "user-${it.id.ifBlank { it.screenName }}" }
+                            ) { user ->
+                                SearchUserRowCard(user = user, onClick = { onOpenUser(user) })
                             }
                         }
                     }
@@ -321,7 +317,7 @@ fun SearchScreen(
                                         users = state.users.take(3),
                                         totalCount = state.users.size,
                                         onOpenUser = onOpenUser,
-                                        onViewAll = { activeTab = 1 }
+                                        onViewAll = { showAllUsers = true }
                                     )
                                 }
                             }

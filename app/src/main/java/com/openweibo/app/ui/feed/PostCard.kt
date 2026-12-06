@@ -451,12 +451,69 @@ private fun ExpandablePostText(
         }
     }
 
+    val trailingFullTextRegex = remember { Regex("(?:\\s*(?:\\.\\.\\.|…))?\\s*全文\\s*$") }
+    val hasInlineFullTextMarker = remember(displayText, isLongText, expanded) {
+        !expanded && (isLongText || trailingFullTextRegex.containsMatchIn(displayText))
+    }
+    val renderedText = remember(displayText, hasInlineFullTextMarker) {
+        if (hasInlineFullTextMarker) {
+            displayText.replace(trailingFullTextRegex, "").trimEnd()
+        } else {
+            displayText
+        }
+    }
+    val linkColor = AppTheme.colors.accent
+    val inlineSuffix = remember(hasInlineFullTextMarker, expanded, loading, loadFailed, linkColor) {
+        when {
+            hasInlineFullTextMarker -> buildAnnotatedString {
+                append("... ")
+                pushLink(
+                    androidx.compose.ui.text.LinkAnnotation.Clickable(
+                        tag = "expand-fulltext",
+                        styles = androidx.compose.ui.text.TextLinkStyles(
+                            style = SpanStyle(
+                                color = linkColor,
+                                fontWeight = FontWeight.Medium
+                            )
+                        )
+                    ) { if (!loading) toggle() }
+                )
+                append(
+                    when {
+                        loading -> "加载中…"
+                        loadFailed -> "重试查看全文"
+                        else -> "查看全文"
+                    }
+                )
+                pop()
+            }
+            expanded && (isLongText || canExpand) -> buildAnnotatedString {
+                append("  ")
+                pushLink(
+                    androidx.compose.ui.text.LinkAnnotation.Clickable(
+                        tag = "collapse-fulltext",
+                        styles = androidx.compose.ui.text.TextLinkStyles(
+                            style = SpanStyle(
+                                color = linkColor,
+                                fontWeight = FontWeight.Medium
+                            )
+                        )
+                    ) { toggle() }
+                )
+                append("收起")
+                pop()
+            }
+            else -> null
+        }
+    }
+
     com.openweibo.app.ui.components.WeiboRichText(
-        text = displayText,
+        text = renderedText,
         color = color,
         fontSize = fontSize,
         lineHeight = lineHeight,
-        accentColor = AppTheme.colors.accent,
+        accentColor = linkColor,
+        suffix = inlineSuffix,
         maxLines = if (expanded) Int.MAX_VALUE else collapsedMaxLines,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { layout ->
@@ -465,48 +522,18 @@ private fun ExpandablePostText(
             }
         }
     )
-    if (canExpand || expanded || isLongText) {
-        Spacer(Modifier.height(4.dp))
-        Row(
+    if (!expanded && !hasInlineFullTextMarker && canExpand) {
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = if (loading) "加载中…" else "查看全文",
+            color = linkColor,
+            fontSize = fontSize,
+            fontWeight = FontWeight.Medium,
             modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
+                .clip(RoundedCornerShape(4.dp))
                 .clickable(enabled = !loading) { toggle() }
-                .padding(vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(if (compact) 10.dp else 11.dp),
-                    color = AppTheme.colors.textFaint,
-                    strokeWidth = 1.2.dp
-                )
-                Spacer(Modifier.width(5.dp))
-            }
-            Text(
-                text = when {
-                    loading -> "加载全文中…"
-                    expanded -> "收起"
-                    loadFailed -> "重试全文"
-                    else -> "展开全文"
-                },
-                color = AppTheme.colors.textDim,
-                fontSize = if (compact) 10.5.sp else 11.5.sp,
-                fontWeight = FontWeight.Medium
-            )
-            if (!loading) {
-                Spacer(Modifier.width(2.dp))
-                Icon(
-                    imageVector = if (expanded) {
-                        Icons.Outlined.KeyboardArrowUp
-                    } else {
-                        Icons.Outlined.KeyboardArrowDown
-                    },
-                    contentDescription = null,
-                    tint = AppTheme.colors.textFaint,
-                    modifier = Modifier.size(if (compact) 12.dp else 14.dp)
-                )
-            }
-        }
+                .padding(vertical = 2.dp)
+        )
     }
 }
 

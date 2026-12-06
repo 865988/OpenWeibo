@@ -50,6 +50,7 @@ fun WeiboRichText(
     modifier: Modifier = Modifier,
     accentColor: Color = AppTheme.colors.accent,
     prefix: AnnotatedString? = null,
+    suffix: AnnotatedString? = null,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null
@@ -61,6 +62,7 @@ fun WeiboRichText(
     val (annotated, inlineContent) = remember(
         text,
         prefix,
+        suffix,
         accentColor,
         emojiSize,
         registryVersion,
@@ -163,6 +165,7 @@ fun WeiboRichText(
             if (cursor < text.length) {
                 append(text.substring(cursor))
             }
+            if (suffix != null) append(suffix)
         }
         built to inlineMap
     }

@@ -1618,12 +1618,13 @@ private fun MainScaffold(
                 .padding(innerPadding)
         ) {
             val refreshSoundEnabled by container.settingsStore.refreshSoundEnabled.collectAsStateWithLifecycle()
-            val nonFeedBottomPadding = if (tab == MainTab.Timeline) 0.dp else 60.dp
+            val inChatThread = tab == MainTab.Chat && chatThread != null
+            val nonFeedBottomPadding = if (tab == MainTab.Timeline || inChatThread) 0.dp else 60.dp
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(bottom = nonFeedBottomPadding)
-                    .then(if (tab == MainTab.Timeline) Modifier else Modifier.navigationBarsPadding())
+                    .then(if (tab == MainTab.Timeline || inChatThread) Modifier else Modifier.navigationBarsPadding())
             ) {
                 when (tab) {
                     MainTab.Timeline -> FeedScreen(
@@ -1721,7 +1722,7 @@ private fun MainScaffold(
             }
 
             AnimatedVisibility(
-                visible = bottomBarVisible,
+                visible = bottomBarVisible && !inChatThread,
                 enter = slideInVertically(
                     animationSpec = tween(durationMillis = 220),
                     initialOffsetY = { it }
