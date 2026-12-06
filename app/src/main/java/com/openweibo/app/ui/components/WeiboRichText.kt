@@ -190,13 +190,13 @@ fun WeiboRichText(
                                 styles = linkStyles
                             ) { onVideoLinkClick() }
                         ) {
-                            appendInlineContent(id = VIDEO_ICON_INLINE_ID, alternateText = "")
+                            appendInlineContent(id = VIDEO_ICON_INLINE_ID, alternateText = "[视频]")
                             append(" ")
                             append(token)
                         }
                     } else {
                         pushStyle(SpanStyle(color = accentColor))
-                        appendInlineContent(id = VIDEO_ICON_INLINE_ID, alternateText = "")
+                        appendInlineContent(id = VIDEO_ICON_INLINE_ID, alternateText = "[视频]")
                         append(" ")
                         append(token)
                         pop()
