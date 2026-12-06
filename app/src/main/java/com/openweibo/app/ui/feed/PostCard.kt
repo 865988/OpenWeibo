@@ -3,6 +3,7 @@ package com.openweibo.app.ui.feed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -110,6 +111,8 @@ fun PostCard(
     val detailTopHandler = LocalPostDetailTopHandler.current
     var liked by rememberSaveable(post.id) { mutableStateOf(false) }
     val displayedLikes = (post.likesCount + if (liked) 1 else 0).coerceAtLeast(0)
+    val cardBringIntoView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val cardScope = rememberCoroutineScope()
 
     Column(
         modifier = modifier
@@ -136,7 +139,14 @@ fun PostCard(
                 .fillMaxWidth()
                 .padding(horizontal = 15.dp)
         ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = if (detailMode) {
+                Modifier
+            } else {
+                Modifier.bringIntoViewRequester(cardBringIntoView)
+            },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Avatar(
                 url = post.user.avatarUrl,
                 name = post.user.screenName,
@@ -224,6 +234,9 @@ fun PostCard(
                 collapsedMaxLines = if (detailMode) Int.MAX_VALUE else 12,
                 compact = false,
                 autoExpand = detailMode,
+                onCollapsed = {
+                    cardScope.launch { cardBringIntoView.bringIntoView() }
+                },
                 onSnackbar = onSnackbar
             )
         }
@@ -264,6 +277,9 @@ fun PostCard(
                     } else {
                         onSnackbar("原微博暂时无法打开")
                     }
+                },
+                onCollapsed = {
+                    cardScope.launch { cardBringIntoView.bringIntoView() }
                 },
                 onSnackbar = onSnackbar
             )
@@ -384,6 +400,7 @@ private fun ExpandablePostText(
     collapsedMaxLines: Int,
     compact: Boolean,
     autoExpand: Boolean = false,
+    onCollapsed: () -> Unit = {},
     onSnackbar: (String) -> Unit
 ) {
     val loader = LocalLongTextLoader.current
@@ -391,9 +408,10 @@ private fun ExpandablePostText(
     var expanded by rememberSaveable(statusId, text, collapsedMaxLines) { mutableStateOf(autoExpand) }
     var fullText by remember(statusId, text) { mutableStateOf<String?>(null) }
     var loading by remember(statusId, text) { mutableStateOf(false) }
-    var canExpand by remember(statusId, text) { mutableStateOf(false) }
+    var visuallyClipped by remember(statusId, text) { mutableStateOf(false) }
     var loadFailed by remember(statusId, text) { mutableStateOf(false) }
-    val displayText = fullText ?: text
+    val isExpanded = autoExpand || expanded
+    val displayText = if (isExpanded) (fullText ?: text) else text
 
     LaunchedEffect(statusId, isLongText, autoExpand) {
         if (autoExpand && isLongText && fullText == null && !loading) {
@@ -418,7 +436,7 @@ private fun ExpandablePostText(
     }
 
     fun toggle() {
-        if (loading) return
+        if (loading || autoExpand) return
         if (!expanded && isLongText && fullText == null) {
             val activeLoader = loader
             if (activeLoader == null || statusId.isBlank()) {
@@ -447,24 +465,29 @@ private fun ExpandablePostText(
                 }
             }
         } else {
+            val collapsing = expanded
             expanded = !expanded
+            if (collapsing) {
+                onCollapsed()
+            }
         }
     }
 
     val trailingFullTextRegex = remember { Regex("(?:\\s*(?:\\.\\.\\.|…))?\\s*全文\\s*$") }
-    val hasInlineFullTextMarker = remember(displayText, isLongText, expanded) {
-        !expanded && (isLongText || trailingFullTextRegex.containsMatchIn(displayText))
+    val hasInlineFullTextMarker = remember(displayText, isLongText, isExpanded, autoExpand) {
+        !autoExpand && !isExpanded && (isLongText || trailingFullTextRegex.containsMatchIn(displayText))
     }
-    val renderedText = remember(displayText, hasInlineFullTextMarker) {
-        if (hasInlineFullTextMarker) {
+    val renderedText = remember(displayText, hasInlineFullTextMarker, autoExpand) {
+        if (hasInlineFullTextMarker || (autoExpand && fullText == null)) {
             displayText.replace(trailingFullTextRegex, "").trimEnd()
         } else {
             displayText
         }
     }
     val linkColor = AppTheme.colors.accent
-    val inlineSuffix = remember(hasInlineFullTextMarker, expanded, loading, loadFailed, linkColor) {
+    val inlineSuffix = remember(autoExpand, hasInlineFullTextMarker, isExpanded, isLongText, visuallyClipped, loading, loadFailed, linkColor) {
         when {
+            autoExpand -> null
             hasInlineFullTextMarker -> buildAnnotatedString {
                 append("... ")
                 pushLink(
@@ -487,7 +510,7 @@ private fun ExpandablePostText(
                 )
                 pop()
             }
-            expanded && (isLongText || canExpand) -> buildAnnotatedString {
+            isExpanded && (isLongText || visuallyClipped || fullText != null) -> buildAnnotatedString {
                 append("  ")
                 pushLink(
                     androidx.compose.ui.text.LinkAnnotation.Clickable(
@@ -514,15 +537,15 @@ private fun ExpandablePostText(
         lineHeight = lineHeight,
         accentColor = linkColor,
         suffix = inlineSuffix,
-        maxLines = if (expanded) Int.MAX_VALUE else collapsedMaxLines,
+        maxLines = if (isExpanded) Int.MAX_VALUE else collapsedMaxLines,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { layout ->
-            if (!expanded && fullText == null) {
-                canExpand = layout.hasVisualOverflow
+            if (!isExpanded) {
+                visuallyClipped = layout.hasVisualOverflow
             }
         }
     )
-    if (!expanded && !hasInlineFullTextMarker && canExpand) {
+    if (!autoExpand && !isExpanded && visuallyClipped) {
         Spacer(Modifier.height(3.dp))
         Text(
             text = if (loading) "加载中…" else "查看全文",
@@ -563,6 +586,7 @@ private fun RetweetCard(
     onOpenVideo: () -> Unit,
     onOpenUser: (WeiboUser) -> Unit,
     onOpenOriginal: () -> Unit,
+    onCollapsed: () -> Unit = {},
     onSnackbar: (String) -> Unit
 ) {
     val colors = AppTheme.colors
@@ -593,6 +617,7 @@ private fun RetweetCard(
                 lineHeight = 22.sp,
                 collapsedMaxLines = 8,
                 compact = true,
+                onCollapsed = onCollapsed,
                 onSnackbar = onSnackbar
             )
         }
