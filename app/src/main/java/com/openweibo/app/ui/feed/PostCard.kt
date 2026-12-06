@@ -234,6 +234,9 @@ fun PostCard(
                 collapsedMaxLines = if (detailMode) Int.MAX_VALUE else 12,
                 compact = false,
                 autoExpand = detailMode,
+                onVideoLinkClick = post.video?.let { video ->
+                    { onOpenVideo(video, post.user.screenName) }
+                },
                 onCollapsed = {
                     cardScope.launch { cardBringIntoView.bringIntoView() }
                 },
@@ -400,6 +403,7 @@ private fun ExpandablePostText(
     collapsedMaxLines: Int,
     compact: Boolean,
     autoExpand: Boolean = false,
+    onVideoLinkClick: (() -> Unit)? = null,
     onCollapsed: () -> Unit = {},
     onSnackbar: (String) -> Unit
 ) {
@@ -537,6 +541,7 @@ private fun ExpandablePostText(
         lineHeight = lineHeight,
         accentColor = linkColor,
         suffix = inlineSuffix,
+        onVideoLinkClick = onVideoLinkClick,
         maxLines = if (isExpanded) Int.MAX_VALUE else collapsedMaxLines,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { layout ->
@@ -617,6 +622,7 @@ private fun RetweetCard(
                 lineHeight = 22.sp,
                 collapsedMaxLines = 8,
                 compact = true,
+                onVideoLinkClick = if (retweet.video != null) onOpenVideo else null,
                 onCollapsed = onCollapsed,
                 onSnackbar = onSnackbar
             )

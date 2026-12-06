@@ -3,6 +3,9 @@ package com.openweibo.app.ui.components
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,8 +40,10 @@ interface RichTextClickHandler {
 
 val LocalRichTextClickHandler = staticCompositionLocalOf<RichTextClickHandler?> { null }
 
+private const val VIDEO_ICON_INLINE_ID = "__weibo_video_icon__"
+
 private val RICH_TOKEN_REGEX = Regex(
-    "(\\[[^\\[\\]\\n]{1,14}\\])|(#[^#\\n]{1,40}#)|(@[\\u4E00-\\u9FA5A-Za-z0-9_-]{1,30})|(https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)"
+    "(\\[[^\\[\\]\\n]{1,14}\\])|(#[^#\\n]{1,40}#)|(@[\\u4E00-\\u9FA5A-Za-z0-9_-]{1,30})|(https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)|([\\u4E00-\\u9FA5A-Za-z0-9_·-]{1,30}的微博视频|微博视频|秒拍视频)"
 )
 
 @Composable
@@ -51,6 +56,7 @@ fun WeiboRichText(
     accentColor: Color = AppTheme.colors.accent,
     prefix: AnnotatedString? = null,
     suffix: AnnotatedString? = null,
+    onVideoLinkClick: (() -> Unit)? = null,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null
@@ -58,6 +64,7 @@ fun WeiboRichText(
     val registryVersion by WeiboEmojiRegistry.version.collectAsStateWithLifecycle()
     val clickHandler = LocalRichTextClickHandler.current
     val emojiSize = remember(fontSize) { fontSize * 1.28f }
+    val videoIconSize = remember(fontSize) { fontSize * 1.15f }
 
     val (annotated, inlineContent) = remember(
         text,
@@ -65,8 +72,10 @@ fun WeiboRichText(
         suffix,
         accentColor,
         emojiSize,
+        videoIconSize,
         registryVersion,
-        clickHandler
+        clickHandler,
+        onVideoLinkClick
     ) {
         val inlineMap = LinkedHashMap<String, InlineTextContent>()
         val linkStyles = TextLinkStyles(style = SpanStyle(color = accentColor))
@@ -154,6 +163,41 @@ fun WeiboRichText(
                         if (trailing.isNotEmpty()) append(trailing)
                     } else {
                         pushStyle(SpanStyle(color = accentColor))
+                        append(token)
+                        pop()
+                    }
+                } else if (token.endsWith("微博视频") || token == "秒拍视频") {
+                    if (!inlineMap.containsKey(VIDEO_ICON_INLINE_ID)) {
+                        inlineMap[VIDEO_ICON_INLINE_ID] = InlineTextContent(
+                            placeholder = Placeholder(
+                                width = videoIconSize,
+                                height = videoIconSize,
+                                placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Videocam,
+                                contentDescription = "视频",
+                                tint = accentColor,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    if (onVideoLinkClick != null) {
+                        withLink(
+                            LinkAnnotation.Clickable(
+                                tag = "video:$token",
+                                styles = linkStyles
+                            ) { onVideoLinkClick() }
+                        ) {
+                            appendInlineContent(id = VIDEO_ICON_INLINE_ID, alternateText = "")
+                            append(" ")
+                            append(token)
+                        }
+                    } else {
+                        pushStyle(SpanStyle(color = accentColor))
+                        appendInlineContent(id = VIDEO_ICON_INLINE_ID, alternateText = "")
+                        append(" ")
                         append(token)
                         pop()
                     }
