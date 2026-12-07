@@ -276,7 +276,9 @@ fun PostCard(
                 onOpenUser = onOpenUser,
                 onOpenOriginal = {
                     if (retweet.id.isNotBlank()) {
-                        onOpenOriginal(retweet.asPost())
+                        val originalPost = retweet.asPost()
+                        val openTop = detailTopHandler
+                        if (openTop != null) openTop(originalPost) else onOpenOriginal(originalPost)
                     } else {
                         onSnackbar("原微博暂时无法打开")
                     }
