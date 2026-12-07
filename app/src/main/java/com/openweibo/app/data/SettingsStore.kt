@@ -11,6 +11,15 @@ enum class ThemeMode {
     Light
 }
 
+enum class RefreshSoundStyle(val label: String) {
+    WaterDrop("清脆水滴"),
+    BubblePop("经典泡泡"),
+    CrispTick("机械轻哒"),
+    LightChime("轻快叮咚"),
+    SoftSwoosh("微风拂过"),
+    WoodTap("木质轻敲")
+}
+
 class SettingsStore(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences(
@@ -31,6 +40,9 @@ class SettingsStore(context: Context) {
     )
     val refreshSoundEnabled: StateFlow<Boolean> = _refreshSoundEnabled.asStateFlow()
 
+    private val _refreshSoundStyle = MutableStateFlow(loadRefreshSoundStyle())
+    val refreshSoundStyle: StateFlow<RefreshSoundStyle> = _refreshSoundStyle.asStateFlow()
+
     fun setThemeMode(mode: ThemeMode) {
         if (_themeMode.value == mode) return
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
@@ -49,9 +61,20 @@ class SettingsStore(context: Context) {
         _refreshSoundEnabled.value = enabled
     }
 
+    fun setRefreshSoundStyle(style: RefreshSoundStyle) {
+        if (_refreshSoundStyle.value == style) return
+        prefs.edit().putString(KEY_REFRESH_SOUND_STYLE, style.name).apply()
+        _refreshSoundStyle.value = style
+    }
+
     private fun loadThemeMode(): ThemeMode {
         val raw = prefs.getString(KEY_THEME_MODE, null) ?: return ThemeMode.System
         return runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.System)
+    }
+
+    private fun loadRefreshSoundStyle(): RefreshSoundStyle {
+        val raw = prefs.getString(KEY_REFRESH_SOUND_STYLE, null) ?: return RefreshSoundStyle.WaterDrop
+        return runCatching { RefreshSoundStyle.valueOf(raw) }.getOrDefault(RefreshSoundStyle.WaterDrop)
     }
 
     companion object {
@@ -59,5 +82,6 @@ class SettingsStore(context: Context) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_IGNORED_UPDATE = "ignored_update_version"
         private const val KEY_REFRESH_SOUND = "refresh_sound_enabled"
+        private const val KEY_REFRESH_SOUND_STYLE = "refresh_sound_style"
     }
 }

@@ -1,6 +1,7 @@
 package com.openweibo.app.ui.account
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.openweibo.app.data.RefreshSoundStyle
 import com.openweibo.app.data.Session
 import com.openweibo.app.data.ThemeMode
 import com.openweibo.app.data.TimeUtils
@@ -71,6 +73,8 @@ fun AccountScreen(
     onClearCache: () -> Unit = {},
     refreshSoundEnabled: Boolean = true,
     onRefreshSoundChange: (Boolean) -> Unit = {},
+    refreshSoundStyle: RefreshSoundStyle = RefreshSoundStyle.WaterDrop,
+    onRefreshSoundStyleChange: (RefreshSoundStyle) -> Unit = {},
     onThemeModeChange: (ThemeMode) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenFollowers: () -> Unit,
@@ -153,7 +157,11 @@ fun AccountScreen(
                     Hairline()
                     SettingRow(
                         title = "刷新音效",
-                        subtitle = "刷新完成时播放清脆水滴提示音，静音模式下自动关闭",
+                        subtitle = if (refreshSoundEnabled) {
+                            "当前：${refreshSoundStyle.label} · 点击下方音效可试听切换，静音模式下自动关闭"
+                        } else {
+                            "刷新完成时播放提示音，静音模式下自动关闭"
+                        },
                         onClick = { onRefreshSoundChange(!refreshSoundEnabled) },
                         trailing = {
                             androidx.compose.material3.Switch(
@@ -162,6 +170,30 @@ fun AccountScreen(
                             )
                         }
                     )
+                    AnimatedVisibility(visible = refreshSoundEnabled) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 15.dp, end = 15.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            RefreshSoundStyle.entries.chunked(3).forEach { rowStyles ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowStyles.forEach { style ->
+                                        ThemeModeOption(
+                                            label = style.label,
+                                            selected = refreshSoundStyle == style,
+                                            onClick = { onRefreshSoundStyleChange(style) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Hairline()
                     SettingRow(
                         title = "原图保存",

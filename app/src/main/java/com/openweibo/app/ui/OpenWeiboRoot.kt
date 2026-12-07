@@ -768,7 +768,7 @@ fun OpenWeiboRoot(
                     },
                     com.openweibo.app.ui.components.LocalRefreshSound provides {
                         if (container.settingsStore.refreshSoundEnabled.value) {
-                            container.refreshSoundPlayer.play()
+                            container.refreshSoundPlayer.play(container.settingsStore.refreshSoundStyle.value)
                         }
                     },
                     LocalRichTextClickHandler provides object : RichTextClickHandler {
@@ -1618,6 +1618,7 @@ private fun MainScaffold(
                 .padding(innerPadding)
         ) {
             val refreshSoundEnabled by container.settingsStore.refreshSoundEnabled.collectAsStateWithLifecycle()
+            val refreshSoundStyle by container.settingsStore.refreshSoundStyle.collectAsStateWithLifecycle()
             val inChatThread = tab == MainTab.Chat && chatThread != null
             val nonFeedBottomPadding = if (tab == MainTab.Timeline || inChatThread) 0.dp else 60.dp
             Box(
@@ -1647,7 +1648,9 @@ private fun MainScaffold(
                         onOpenMyPosts = { onOpenUser(session.toWeiboUser()) },
                         hasUpdate = hasUpdate,
                         onRefreshSound = {
-                            if (refreshSoundEnabled) container.refreshSoundPlayer.play()
+                            if (refreshSoundEnabled) {
+                                container.refreshSoundPlayer.play(refreshSoundStyle)
+                            }
                         },
                         scrollToTopToken = feedScrollToTopToken,
                         bottomBarVisible = bottomBarVisible,
@@ -1711,7 +1714,15 @@ private fun MainScaffold(
                         cacheSizeLabel = cacheSizeLabel,
                         onClearCache = onClearCache,
                         refreshSoundEnabled = refreshSoundEnabled,
-                        onRefreshSoundChange = { container.settingsStore.setRefreshSoundEnabled(it) },
+                        onRefreshSoundChange = { enabled ->
+                            container.settingsStore.setRefreshSoundEnabled(enabled)
+                            if (enabled) container.refreshSoundPlayer.play(refreshSoundStyle)
+                        },
+                        refreshSoundStyle = refreshSoundStyle,
+                        onRefreshSoundStyleChange = { style ->
+                            container.settingsStore.setRefreshSoundStyle(style)
+                            container.refreshSoundPlayer.play(style)
+                        },
                         onThemeModeChange = onThemeModeChange,
                         onOpenProfile = { onOpenUser(session.toWeiboUser()) },
                         onOpenFollowers = onOpenFollowers,
