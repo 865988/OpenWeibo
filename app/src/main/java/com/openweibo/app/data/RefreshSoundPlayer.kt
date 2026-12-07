@@ -22,7 +22,7 @@ class RefreshSoundPlayer(context: Context) {
 
     init {
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         soundPool = SoundPool.Builder()
@@ -46,8 +46,11 @@ class RefreshSoundPlayer(context: Context) {
     fun play(style: RefreshSoundStyle = RefreshSoundStyle.WaterDrop) {
         val soundId = soundIds[style] ?: return
         if (!loadedIds.contains(soundId)) return
-        val ringer = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
-        if (ringer != AudioManager.RINGER_MODE_NORMAL) return
+        val am = audioManager
+        if (am != null) {
+            if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+            if (am.getStreamVolume(AudioManager.STREAM_MUSIC) <= 0) return
+        }
         runCatching {
             soundPool.play(soundId, 0.55f, 0.55f, 1, 0, 1.0f)
         }
