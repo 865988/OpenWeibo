@@ -22,6 +22,7 @@ enum class DetailTab { Comments, Reposts }
 data class CommentListState(
     val items: List<WeiboComment> = emptyList(),
     val loading: Boolean = false,
+    val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
     val error: String? = null,
     val loadMoreError: String? = null,
@@ -34,6 +35,7 @@ data class CommentListState(
 data class RepostListState(
     val items: List<WeiboRepost> = emptyList(),
     val loading: Boolean = false,
+    val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
     val error: String? = null,
     val loadMoreError: String? = null,
@@ -241,10 +243,10 @@ class PostDetailViewModel(
         }
     }
 
-    fun refresh() {
+    fun refresh(fromPull: Boolean = true) {
         when (_state.value.tab) {
-            DetailTab.Comments -> loadComments(refresh = true)
-            DetailTab.Reposts -> loadReposts(refresh = true)
+            DetailTab.Comments -> loadComments(refresh = true, showPullRefresh = fromPull)
+            DetailTab.Reposts -> loadReposts(refresh = true, showPullRefresh = fromPull)
         }
     }
 
@@ -385,7 +387,7 @@ class PostDetailViewModel(
         _state.value = _state.value.copy(feedback = null)
     }
 
-    private fun loadComments(refresh: Boolean) {
+    private fun loadComments(refresh: Boolean, showPullRefresh: Boolean = false) {
         if (commentsJob?.isActive == true) return
         val session = container.sessionManager.current ?: run {
             _state.value = _state.value.copy(authExpired = true)
@@ -395,6 +397,7 @@ class PostDetailViewModel(
         _state.value = _state.value.copy(
             comments = current.copy(
                 loading = true,
+                refreshing = showPullRefresh,
                 error = null,
                 loadMoreError = null
             ),
@@ -409,6 +412,7 @@ class PostDetailViewModel(
                     comments = latest.copy(
                         items = items,
                         loading = false,
+                        refreshing = false,
                         error = null,
                         loadMoreError = null,
                         total = if (page.total > 0) page.total else items.size,
@@ -425,6 +429,7 @@ class PostDetailViewModel(
                 _state.value = _state.value.copy(
                     comments = latest.copy(
                         loading = false,
+                        refreshing = false,
                         error = if (auth) null else errorMessage(error, "评论加载失败，请重试"),
                         started = true
                     ),
@@ -480,7 +485,7 @@ class PostDetailViewModel(
         }
     }
 
-    private fun loadReposts(refresh: Boolean) {
+    private fun loadReposts(refresh: Boolean, showPullRefresh: Boolean = false) {
         if (repostsJob?.isActive == true) return
         val session = container.sessionManager.current ?: run {
             _state.value = _state.value.copy(authExpired = true)
@@ -491,6 +496,7 @@ class PostDetailViewModel(
         _state.value = _state.value.copy(
             reposts = current.copy(
                 loading = true,
+                refreshing = showPullRefresh,
                 loadingMore = false,
                 error = null,
                 loadMoreError = null
@@ -510,6 +516,7 @@ class PostDetailViewModel(
                     reposts = latest.copy(
                         items = items,
                         loading = false,
+                        refreshing = false,
                         loadingMore = false,
                         error = null,
                         loadMoreError = null,
@@ -527,6 +534,7 @@ class PostDetailViewModel(
                 _state.value = _state.value.copy(
                     reposts = latest.copy(
                         loading = false,
+                        refreshing = false,
                         loadingMore = false,
                         error = if (auth) null else errorMessage(error, "转发列表加载失败，请重试"),
                         started = true

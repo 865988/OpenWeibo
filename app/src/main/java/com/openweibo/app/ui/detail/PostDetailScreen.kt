@@ -274,14 +274,14 @@ fun PostDetailScreen(
             Hairline(color = colors.borderSoft)
 
             val isRefreshing = when (state.tab) {
-                DetailTab.Comments -> state.comments.loading && state.comments.items.isNotEmpty()
-                DetailTab.Reposts -> state.reposts.loading && state.reposts.items.isNotEmpty()
+                DetailTab.Comments -> state.comments.refreshing
+                DetailTab.Reposts -> state.reposts.refreshing
             }
             com.openweibo.app.ui.components.PlayRefreshSoundOnComplete(isRefreshing = isRefreshing)
 
             PullToRefreshBox(
                 isRefreshing = isRefreshing,
-                onRefresh = { viewModel.refresh() },
+                onRefresh = { viewModel.refresh(fromPull = true) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
@@ -390,7 +390,7 @@ fun PostDetailScreen(
                             onOpenReplies = { comment ->
                                 floorRepliesTarget = comment
                             },
-                            onRetry = { viewModel.refresh() },
+                            onRetry = { viewModel.refresh(fromPull = false) },
                             onLoadMore = { viewModel.loadMore() }
                         )
                     }
@@ -398,7 +398,7 @@ fun PostDetailScreen(
                     DetailTab.Reposts -> repostItems(
                         state = state.reposts,
                         onOpenUser = onOpenUser,
-                        onRetry = { viewModel.refresh() },
+                        onRetry = { viewModel.refresh(fromPull = false) },
                         onLoadMore = { viewModel.loadMore() }
                     )
                 }
@@ -749,7 +749,7 @@ private fun LazyListScope.commentItems(
     onLoadMore: () -> Unit
 ) {
     when {
-        state.loading && items.isEmpty() -> {
+        state.loading && !state.refreshing && items.isEmpty() -> {
             item(key = "comments-loading", contentType = "state") {
                 Box(
                     modifier = Modifier
@@ -851,7 +851,7 @@ private fun LazyListScope.repostItems(
     onLoadMore: () -> Unit
 ) {
     when {
-        state.loading && state.items.isEmpty() -> {
+        state.loading && !state.refreshing && state.items.isEmpty() -> {
             item(key = "reposts-loading", contentType = "state") {
                 Box(
                     modifier = Modifier
