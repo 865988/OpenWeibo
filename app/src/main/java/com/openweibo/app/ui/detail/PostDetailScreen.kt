@@ -1001,10 +1001,7 @@ private fun ShareCommentRow(
                         }
                         badges.forEach { badge ->
                             Spacer(Modifier.width(5.dp))
-                            com.openweibo.app.ui.components.CommentBadgePill(
-                                label = badge.label,
-                                isAuthor = badge.isAuthor
-                            )
+                            com.openweibo.app.ui.components.CommentBadgePill(badge = badge)
                         }
                     }
                     Spacer(Modifier.height(2.dp))
@@ -1092,27 +1089,25 @@ private fun ShareCommentRow(
                             buildMap {
                                 replyBadges.forEachIndexed { idx, badge ->
                                     val key = "__badge_${idx}_${badge.label}__"
-                                    val hasIcon = !badge.isAuthor && (
-                                        badge.label.contains("钻粉") ||
-                                            badge.label.contains("金粉") ||
-                                            badge.label.contains("铁粉")
-                                        )
-                                    val approxChars = badge.label.length
-                                    val widthSp = (approxChars * 10.5f + (if (hasIcon) 17f else 11f)).sp
+                                    val widthSp = if (badge.isAuthor) 30.sp else 43.sp
                                     put(
                                         key,
                                         androidx.compose.foundation.text.InlineTextContent(
                                             placeholder = androidx.compose.ui.text.Placeholder(
                                                 width = widthSp,
-                                                height = 16.sp,
+                                                height = 15.sp,
                                                 placeholderVerticalAlign = androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter
                                             )
                                         ) {
-                                            com.openweibo.app.ui.components.CommentBadgePill(
-                                                label = badge.label,
-                                                isAuthor = badge.isAuthor,
-                                                height = 15.dp
-                                            )
+                                            Box(
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                com.openweibo.app.ui.components.CommentBadgePill(
+                                                    badge = badge,
+                                                    height = 15.dp
+                                                )
+                                            }
                                         }
                                     )
                                 }

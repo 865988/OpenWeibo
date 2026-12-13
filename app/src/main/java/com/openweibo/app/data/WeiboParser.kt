@@ -309,8 +309,10 @@ object WeiboParser {
         val seen = HashSet<String>()
         fun addBadge(nameRaw: String, picRaw: String = "") {
             val name = nameRaw.trim()
-            if (name.isBlank() || !seen.add(name)) return
-            result.add(CommentBadge(name = name, picUrl = normalizeUrl(picRaw)))
+            val picUrl = normalizeUrl(picRaw)
+            val key = picUrl.ifBlank { name }
+            if (key.isBlank() || !seen.add(key)) return
+            result.add(CommentBadge(name = name, picUrl = picUrl))
         }
         raw["comment_badge"].asArrayOrNull()?.forEach { element ->
             val obj = element.asObjectOrNull() ?: return@forEach

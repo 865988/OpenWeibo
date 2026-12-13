@@ -395,10 +395,7 @@ private fun FloorCommentItem(
                         }
                         badges.forEach { badge ->
                             Spacer(Modifier.width(5.dp))
-                            com.openweibo.app.ui.components.CommentBadgePill(
-                                label = badge.label,
-                                isAuthor = badge.isAuthor
-                            )
+                            com.openweibo.app.ui.components.CommentBadgePill(badge = badge)
                         }
                     }
                     Spacer(Modifier.height(2.dp))
