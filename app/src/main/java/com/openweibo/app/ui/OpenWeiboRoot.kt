@@ -19,12 +19,14 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1624,7 +1626,7 @@ private fun MainScaffold(
             val refreshSoundStyle by container.settingsStore.refreshSoundStyle.collectAsStateWithLifecycle()
             val themePreset by container.settingsStore.themePreset.collectAsStateWithLifecycle()
             val inChatThread = tab == MainTab.Chat && chatThread != null
-            val nonFeedBottomPadding = if (tab == MainTab.Timeline || inChatThread) 0.dp else 74.dp
+            val nonFeedBottomPadding = if (tab == MainTab.Timeline || inChatThread) 0.dp else 62.dp
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1992,29 +1994,18 @@ private fun MainBottomBar(
     onSelect: (MainTab) -> Unit
 ) {
     val colors = AppTheme.colors
-    val dockShape = RoundedCornerShape(28.dp)
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
+            .background(colors.chrome)
     ) {
+        Hairline(color = colors.borderSoft)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 420.dp)
-                .shadow(
-                    elevation = if (colors.isDark) 14.dp else 10.dp,
-                    shape = dockShape,
-                    ambientColor = Color.Black.copy(alpha = if (colors.isDark) 0.45f else 0.14f),
-                    spotColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.18f)
-                )
-                .clip(dockShape)
-                .background(colors.glassSurface)
-                .border(1.dp, colors.glassBorder, dockShape)
-                .height(54.dp)
-                .padding(horizontal = 8.dp),
+                .navigationBarsPadding()
+                .height(60.dp)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MainTab.entries.forEach { tab ->
@@ -2022,32 +2013,46 @@ private fun MainBottomBar(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
+                        .fillMaxHeight()
                         .padding(horizontal = 4.dp)
                         .clip(CircleShape)
                         .background(
-                            if (active) colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.13f)
+                            if (active) colors.accent.copy(alpha = if (colors.isDark) 0.20f else 0.13f)
                             else Color.Transparent
                         )
                         .clickable { onSelect(tab) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Box {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.label,
-                            tint = if (active) colors.accent else colors.textFaint,
-                            modifier = Modifier.size(23.dp)
-                        )
-                        if (hasUpdate && tab == MainTab.Account) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.danger)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (active) colors.accent else colors.textDim,
+                                modifier = Modifier.size(21.dp)
                             )
+                            if (hasUpdate && tab == MainTab.Account) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.danger)
+                                )
+                            }
                         }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            color = if (active) colors.accent else colors.textDim,
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1
+                        )
                     }
                 }
             }
