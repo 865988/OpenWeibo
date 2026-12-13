@@ -204,6 +204,11 @@ data class HotPage(
     val updatedAt: Long
 )
 
+data class CommentBadge(
+    val name: String,
+    val picUrl: String = ""
+)
+
 data class WeiboComment(
     val id: String,
     val text: String,
@@ -215,7 +220,8 @@ data class WeiboComment(
     val source: String = "",
     val pic: WeiboImage? = null,
     val replies: List<WeiboComment> = emptyList(),
-    val liked: Boolean = false
+    val liked: Boolean = false,
+    val badges: List<CommentBadge> = emptyList()
 )
 
 data class CommentCursor(

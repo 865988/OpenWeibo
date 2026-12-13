@@ -44,4 +44,39 @@ class WeiboParserCommentTest {
         assertEquals("987654321", page.nextCursor?.maxId)
         assertTrue(page.hasMore)
     }
+
+    @Test
+    fun parseComment_parsesCommentBadges() {
+        val raw = """
+            {
+              "ok": 1,
+              "data": {
+                "data": [
+                  {
+                    "id": "2001",
+                    "text": "测试评论",
+                    "created_at": "Tue Dec 02 10:00:00 +0800 2026",
+                    "comment_badge": [
+                      { "name": "钻粉3", "pic_url": "https://h5.sinaimg.cn/upload/diamond.png" },
+                      { "name": "金粉4", "pic_url": "https://h5.sinaimg.cn/upload/gold.png" }
+                    ],
+                    "user": {
+                      "id": 99,
+                      "screen_name": "测试粉丝",
+                      "profile_image_url": "https://tvax1.sinaimg.cn/test.jpg"
+                    }
+                  }
+                ],
+                "total_number": 1
+              }
+            }
+        """.trimIndent()
+
+        val page = WeiboParser.parseCommentPage(Json.parseToJsonElement(raw))
+        assertEquals(1, page.comments.size)
+        val badges = page.comments.first().badges
+        assertEquals(2, badges.size)
+        assertEquals("钻粉3", badges[0].name)
+        assertEquals("金粉4", badges[1].name)
+    }
 }

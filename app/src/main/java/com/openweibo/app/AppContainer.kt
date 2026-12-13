@@ -5,8 +5,12 @@ import android.content.Context
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
 import coil3.gif.AnimatedImageDecoder
+import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
 import com.openweibo.app.data.FeedCacheStore
 import com.openweibo.app.data.ImageSaver
 import com.openweibo.app.data.MediaSharer
@@ -23,6 +27,8 @@ import com.openweibo.app.data.WeiboNotificationApi
 import com.openweibo.app.data.WeiboParser
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.Json
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -66,20 +72,35 @@ class OpenWeiboApp : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
+        val imageHttpClient = OkHttpClient.Builder()
+            .dispatcher(
+                Dispatcher().apply {
+                    maxRequests = 64
+                    maxRequestsPerHost = 12
+                }
+            )
+            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .followSslRedirects(false)
+            .build()
+
         return ImageLoader.Builder(context)
+            .crossfade(120)
+            .memoryCache {
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.25)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("image_cache"))
+                    .maxSizeBytes(250L * 1024L * 1024L)
+                    .build()
+            }
             .components {
                 add(AnimatedImageDecoder.Factory())
-                add(
-                    OkHttpNetworkFetcherFactory(
-                        callFactory = {
-                            OkHttpClient.Builder()
-                                .connectTimeout(20, TimeUnit.SECONDS)
-                                .readTimeout(30, TimeUnit.SECONDS)
-                                .followSslRedirects(false)
-                                .build()
-                        }
-                    )
-                )
+                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }))
             }
             .build()
     }

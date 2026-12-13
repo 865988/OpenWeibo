@@ -176,12 +176,23 @@ class ScopedCookieHttpDataSource private constructor(
     }
 
     companion object {
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(false)
-            .addNetworkInterceptor(WeiboSecurity.credentialScopingNetworkInterceptor())
-            .build()
+        private val sharedClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .dispatcher(
+                    okhttp3.Dispatcher().apply {
+                        maxRequests = 32
+                        maxRequestsPerHost = 10
+                    }
+                )
+                .connectionPool(okhttp3.ConnectionPool(10, 5, TimeUnit.MINUTES))
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(false)
+                .addNetworkInterceptor(WeiboSecurity.credentialScopingNetworkInterceptor())
+                .build()
+        }
+
+        fun defaultClient(): OkHttpClient = sharedClient
     }
 }

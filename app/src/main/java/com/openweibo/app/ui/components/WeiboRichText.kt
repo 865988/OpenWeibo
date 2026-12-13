@@ -56,6 +56,7 @@ fun WeiboRichText(
     accentColor: Color = AppTheme.colors.accent,
     prefix: AnnotatedString? = null,
     suffix: AnnotatedString? = null,
+    extraInlineContent: Map<String, InlineTextContent> = emptyMap(),
     onVideoLinkClick: (() -> Unit)? = null,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
@@ -70,6 +71,7 @@ fun WeiboRichText(
         text,
         prefix,
         suffix,
+        extraInlineContent,
         accentColor,
         emojiSize,
         videoIconSize,
@@ -78,6 +80,9 @@ fun WeiboRichText(
         onVideoLinkClick
     ) {
         val inlineMap = LinkedHashMap<String, InlineTextContent>()
+        if (extraInlineContent.isNotEmpty()) {
+            inlineMap.putAll(extraInlineContent)
+        }
         val linkStyles = TextLinkStyles(style = SpanStyle(color = accentColor))
         val urlStyles = TextLinkStyles(
             style = SpanStyle(

@@ -1,10 +1,16 @@
 package com.openweibo.app.ui.viewer
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,30 +32,46 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import coil3.SingletonImageLoader
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.openweibo.app.data.ShareTarget
 import com.openweibo.app.data.WeiboImage
 import com.openweibo.app.ui.components.IconAction
 import com.openweibo.app.ui.components.MonoLabel
-import com.openweibo.app.ui.feed.NetworkImage
-import com.openweibo.app.ui.theme.AppTheme
 import com.openweibo.app.ui.theme.monoStyle
+import kotlinx.coroutines.launch
+import me.saket.telephoto.zoomable.ZoomSpec
+import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
+import me.saket.telephoto.zoomable.rememberZoomableImageState
+import me.saket.telephoto.zoomable.rememberZoomableState
+import kotlin.math.abs
 
 /** What the long-press menu asked the host screen to do with the current image. */
 sealed interface ShareAction {
@@ -70,160 +92,292 @@ fun ImageViewer(
     modifier: Modifier = Modifier
 ) {
     if (images.isEmpty()) return
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val safeIndex = initialIndex.coerceIn(0, images.lastIndex)
     val pagerState = rememberPagerState(initialPage = safeIndex) { images.size }
     val current = images[pagerState.currentPage.coerceIn(0, images.lastIndex)]
+
     var menuOpen by remember { mutableStateOf(false) }
+    var chromeVisible by remember { mutableStateOf(true) }
+    val dragOffsetY = remember { Animatable(0f) }
+    val dismissThresholdPx = remember(density) { with(density) { 130.dp.toPx() } }
+
+    // Preload adjacent full-resolution images in the background for near-instant swiping.
+    LaunchedEffect(pagerState.currentPage, images) {
+        val loader = SingletonImageLoader.get(context)
+        listOf(pagerState.currentPage + 1, pagerState.currentPage - 1)
+            .filter { it in images.indices }
+            .forEach { idx ->
+                val url = images[idx].originalUrl
+                if (url.isNotBlank()) {
+                    loader.enqueue(
+                        ImageRequest.Builder(context)
+                            .data(url)
+                            .build()
+                    )
+                }
+            }
+    }
 
     BackHandler(enabled = !menuOpen, onBack = onClose)
 
-    Column(
+    val dragFraction = (abs(dragOffsetY.value) / (dismissThresholdPx * 2.2f)).coerceIn(0f, 1f)
+    val backdropAlpha = (1f - dragFraction * 0.72f).coerceIn(0.25f, 1f)
+    val contentScale = (1f - dragFraction * 0.22f).coerceIn(0.75f, 1f)
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF030303))
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .background(Color.Black.copy(alpha = backdropAlpha))
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
-            ) {
-                IconAction(
-                    icon = Icons.Outlined.Close,
-                    contentDescription = "关闭大图",
-                    onClick = onClose,
-                    tint = Color.White.copy(alpha = 0.86f)
-                )
-            }
-            Spacer(Modifier.size(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    color = Color.White.copy(alpha = 0.9f),
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                MonoLabel(
-                    text = if (current.isGif) "GIF IMAGE / VIEWER" else "ORIGINAL IMAGE / VIEWER",
-                    color = Color.White.copy(alpha = 0.36f),
-                    size = 8.5
-                )
-            }
-            IconAction(
-                icon = Icons.Outlined.Download,
-                contentDescription = "保存这张原图",
-                onClick = { onSaveCurrent(current) },
-                tint = Color.White.copy(alpha = 0.9f),
-                iconSize = 19.dp
-            )
-        }
-
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = dragOffsetY.value
+                    scaleX = contentScale
+                    scaleY = contentScale
+                },
             beyondViewportPageCount = 1
         ) { page ->
+            val image = images[page]
+            val zoomableState = rememberZoomableState(
+                zoomSpec = ZoomSpec(maxZoomFactor = 5f)
+            )
+            val imageState = rememberZoomableImageState(zoomableState)
+            val isAtBaseZoom = (zoomableState.zoomFraction ?: 0f) <= 0.02f
+
+            val imageRequest = remember(image.originalUrl, image.thumbnailUrl) {
+                ImageRequest.Builder(context)
+                    .data(image.originalUrl)
+                    .apply {
+                        if (image.thumbnailUrl.isNotBlank()) {
+                            placeholderMemoryCacheKey(image.thumbnailUrl)
+                        }
+                    }
+                    .crossfade(false)
+                    .build()
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(page, onClose) {
-                        detectTapGestures(
-                            onTap = { onClose() },
-                            onLongPress = { menuOpen = true }
+                    .pointerInput(isAtBaseZoom, page) {
+                        if (!isAtBaseZoom) return@pointerInput
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                scope.launch {
+                                    if (abs(dragOffsetY.value) >= dismissThresholdPx) {
+                                        onClose()
+                                    } else {
+                                        dragOffsetY.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            )
+                                        )
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch { dragOffsetY.animateTo(0f) }
+                            },
+                            onVerticalDrag = { _, dragAmount ->
+                                scope.launch {
+                                    dragOffsetY.snapTo(dragOffsetY.value + dragAmount)
+                                }
+                            }
                         )
                     },
                 contentAlignment = Alignment.Center
             ) {
-                NetworkImage(
-                    url = images[page].originalUrl,
-                    modifier = Modifier.fillMaxSize(),
+                // Instant zero-black-screen preview using the already-cached thumbnail while
+                // the full-res original / subsampled tiles decode.
+                if (!imageState.isImageDisplayed && image.thumbnailUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = image.thumbnailUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                ZoomableAsyncImage(
+                    model = imageRequest,
+                    contentDescription = title,
+                    state = imageState,
                     contentScale = ContentScale.Fit,
-                    showProgress = true,
-                    placeholderColor = Color(0xFF030303)
+                    onClick = { chromeVisible = !chromeVisible },
+                    onLongClick = { menuOpen = true },
+                    modifier = Modifier.fillMaxSize()
                 )
+
+                if (!imageState.isImageDisplayed) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(28.dp),
+                        strokeWidth = 2.4.dp,
+                        color = Color.White.copy(alpha = 0.8f)
+                    )
+                }
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+        // Top floating chrome
+        AnimatedVisibility(
+            visible = chromeVisible && dragFraction < 0.05f,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    images.forEachIndexed { index, _ ->
-                        Box(
-                            modifier = Modifier
-                                .size(if (index == pagerState.currentPage) 15.dp else 4.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (index == pagerState.currentPage) {
-                                        Color.White.copy(alpha = 0.88f)
-                                    } else {
-                                        Color.White.copy(alpha = 0.22f)
-                                    }
-                                )
-                        )
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "${pagerState.currentPage + 1} / ${images.size}",
-                    color = Color.White.copy(alpha = 0.65f),
-                    style = monoStyle(10, letterSpacing = 0.7)
-                )
-                Spacer(Modifier.size(14.dp))
-                Text(
-                    text = imageSizeLabel(current),
-                    color = Color.White.copy(alpha = 0.4f),
-                    style = monoStyle(9, letterSpacing = 0.5)
-                )
-            }
-            Spacer(Modifier.size(10.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = 0.72f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Download,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.35f),
-                    modifier = Modifier.size(13.dp)
-                )
-                Spacer(Modifier.size(7.dp))
-                Text(
-                    text = "保存的是微博提供的高清原图，不会进行二次压缩",
-                    color = Color.White.copy(alpha = 0.36f),
-                    fontSize = 10.5.sp
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "长按图片可保存或分享",
-                    color = Color.White.copy(alpha = 0.28f),
-                    style = monoStyle(8.5, letterSpacing = 0.5)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                ) {
+                    IconAction(
+                        icon = Icons.Outlined.Close,
+                        contentDescription = "关闭大图",
+                        onClick = onClose,
+                        tint = Color.White.copy(alpha = 0.92f)
+                    )
+                }
+                Spacer(Modifier.size(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = Color.White.copy(alpha = 0.94f),
+                        fontSize = 13.5.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    MonoLabel(
+                        text = if (current.isGif) "GIF 动图 · 双指缩放 · 下拉关闭" else "原图 · 双指缩放 · 下拉关闭",
+                        color = Color.White.copy(alpha = 0.55f),
+                        size = 9.5
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                ) {
+                    IconAction(
+                        icon = Icons.Outlined.Download,
+                        contentDescription = "保存这张原图",
+                        onClick = { onSaveCurrent(current) },
+                        tint = Color.White.copy(alpha = 0.94f),
+                        iconSize = 19.dp
+                    )
+                }
+            }
+        }
+
+        // Bottom floating chrome
+        AnimatedVisibility(
+            visible = chromeVisible && dragFraction < 0.05f,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.78f)
+                            )
+                        )
+                    )
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        images.forEachIndexed { index, _ ->
+                            Box(
+                                modifier = Modifier
+                                    .size(if (index == pagerState.currentPage) 15.dp else 4.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (index == pagerState.currentPage) {
+                                            Color.White.copy(alpha = 0.92f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.28f)
+                                        }
+                                    )
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "${pagerState.currentPage + 1} / ${images.size}",
+                        color = Color.White.copy(alpha = 0.8f),
+                        style = monoStyle(10.5, letterSpacing = 0.7)
+                    )
+                    Spacer(Modifier.size(14.dp))
+                    Text(
+                        text = imageSizeLabel(current),
+                        color = Color.White.copy(alpha = 0.55f),
+                        style = monoStyle(9.5, letterSpacing = 0.5)
+                    )
+                }
+                Spacer(Modifier.size(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Download,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.45f),
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(Modifier.size(7.dp))
+                    Text(
+                        text = "高清原图直出 · 长按可保存或分享",
+                        color = Color.White.copy(alpha = 0.52f),
+                        fontSize = 11.sp
+                    )
+                }
             }
         }
     }

@@ -390,13 +390,14 @@ private fun FloorCommentItem(
                                 modifier = Modifier.size(13.dp)
                             )
                         }
-                        if (isAuthor) {
+                        val badges = remember(comment, postAuthorId) {
+                            com.openweibo.app.ui.components.resolveCommentBadges(comment, postAuthorId)
+                        }
+                        badges.forEach { badge ->
                             Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = "博主",
-                                color = colors.highlight,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                            com.openweibo.app.ui.components.CommentBadgePill(
+                                label = badge.label,
+                                isAuthor = badge.isAuthor
                             )
                         }
                     }

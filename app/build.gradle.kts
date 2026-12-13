@@ -114,6 +114,7 @@ dependencies {
     implementation(libs.coil3.compose)
     implementation(libs.coil3.gif)
     implementation(libs.coil3.network.okhttp)
+    implementation(libs.telephoto.zoomable.image.coil3)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.ui)

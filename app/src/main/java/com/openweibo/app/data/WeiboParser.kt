@@ -287,6 +287,7 @@ object WeiboParser {
         } else {
             emptyList()
         }
+        val badges = parseCommentBadges(raw)
         return WeiboComment(
             id = id,
             text = text,
@@ -298,8 +299,28 @@ object WeiboParser {
             source = source,
             pic = pic,
             replies = replies,
-            liked = raw.boolean("liked")
+            liked = raw.boolean("liked"),
+            badges = badges
         )
+    }
+
+    private fun parseCommentBadges(raw: JsonObject): List<CommentBadge> {
+        val result = ArrayList<CommentBadge>(2)
+        val seen = HashSet<String>()
+        fun addBadge(nameRaw: String, picRaw: String = "") {
+            val name = nameRaw.trim()
+            if (name.isBlank() || !seen.add(name)) return
+            result.add(CommentBadge(name = name, picUrl = normalizeUrl(picRaw)))
+        }
+        raw["comment_badge"].asArrayOrNull()?.forEach { element ->
+            val obj = element.asObjectOrNull() ?: return@forEach
+            val name = obj.string("name", "text", "title")
+            val pic = obj.string("pic_url", "icon_url", "pic")
+            addBadge(name, pic)
+        }
+        val badgeName = raw.string("badge_name")
+        if (badgeName.isNotBlank()) addBadge(badgeName)
+        return result
     }
 
     private fun parseSingleCommentPic(pic: JsonObject): WeiboImage? {

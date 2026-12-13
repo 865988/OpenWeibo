@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Sort
@@ -995,6 +996,16 @@ private fun ShareCommentRow(
                                 modifier = Modifier.size(13.dp)
                             )
                         }
+                        val badges = remember(comment, postAuthorId) {
+                            com.openweibo.app.ui.components.resolveCommentBadges(comment, postAuthorId)
+                        }
+                        badges.forEach { badge ->
+                            Spacer(Modifier.width(5.dp))
+                            com.openweibo.app.ui.components.CommentBadgePill(
+                                label = badge.label,
+                                isAuthor = badge.isAuthor
+                            )
+                        }
                     }
                     Spacer(Modifier.height(2.dp))
                     val meta = buildString {
@@ -1074,8 +1085,39 @@ private fun ShareCommentRow(
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     comment.replies.forEach { reply ->
-                        val isAuthor = postAuthorId.isNotBlank() &&
-                            reply.user.id.trim() == postAuthorId.trim()
+                        val replyBadges = remember(reply, postAuthorId) {
+                            com.openweibo.app.ui.components.resolveCommentBadges(reply, postAuthorId)
+                        }
+                        val badgeInlineMap = remember(replyBadges) {
+                            buildMap {
+                                replyBadges.forEachIndexed { idx, badge ->
+                                    val key = "__badge_${idx}_${badge.label}__"
+                                    val hasIcon = !badge.isAuthor && (
+                                        badge.label.contains("钻粉") ||
+                                            badge.label.contains("金粉") ||
+                                            badge.label.contains("铁粉")
+                                        )
+                                    val approxChars = badge.label.length
+                                    val widthSp = (approxChars * 10.5f + (if (hasIcon) 17f else 11f)).sp
+                                    put(
+                                        key,
+                                        androidx.compose.foundation.text.InlineTextContent(
+                                            placeholder = androidx.compose.ui.text.Placeholder(
+                                                width = widthSp,
+                                                height = 16.sp,
+                                                placeholderVerticalAlign = androidx.compose.ui.text.PlaceholderVerticalAlign.TextCenter
+                                            )
+                                        ) {
+                                            com.openweibo.app.ui.components.CommentBadgePill(
+                                                label = badge.label,
+                                                isAuthor = badge.isAuthor,
+                                                height = 15.dp
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
                         val prefix = buildAnnotatedString {
                             pushStyle(
                                 SpanStyle(
@@ -1085,17 +1127,12 @@ private fun ShareCommentRow(
                             )
                             append(reply.user.screenName)
                             pop()
-                            if (isAuthor) {
+                            replyBadges.forEachIndexed { idx, badge ->
                                 append(" ")
-                                pushStyle(
-                                    SpanStyle(
-                                        color = colors.highlight,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 11.5.sp
-                                    )
+                                appendInlineContent(
+                                    id = "__badge_${idx}_${badge.label}__",
+                                    alternateText = "[${badge.label}]"
                                 )
-                                append("[博主]")
-                                pop()
                             }
                             append("：")
                         }
@@ -1111,6 +1148,7 @@ private fun ShareCommentRow(
                         com.openweibo.app.ui.components.WeiboRichText(
                             text = displayReplyText,
                             prefix = prefix,
+                            extraInlineContent = badgeInlineMap,
                             color = colors.text,
                             fontSize = 13.5.sp,
                             lineHeight = 20.sp,
