@@ -47,6 +47,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.openweibo.app.data.RefreshSoundStyle
 import com.openweibo.app.data.Session
 import com.openweibo.app.data.ThemeMode
+import com.openweibo.app.data.ThemePreset
 import com.openweibo.app.data.TimeUtils
 import com.openweibo.app.ui.components.Avatar
 import com.openweibo.app.ui.components.Hairline
@@ -57,12 +58,15 @@ import com.openweibo.app.ui.components.SectionLabel
 import com.openweibo.app.ui.components.SettingRow
 import com.openweibo.app.ui.components.appPanel
 import com.openweibo.app.ui.theme.AppTheme
+import com.openweibo.app.ui.theme.MorandiPresets
 import com.openweibo.app.ui.theme.monoStyle
 
 @Composable
 fun AccountScreen(
     session: Session,
     themeMode: ThemeMode,
+    themePreset: ThemePreset = ThemePreset.Dynamic,
+    onThemePresetChange: (ThemePreset) -> Unit = {},
     currentVersion: String,
     latestVersion: String? = null,
     checkingUpdate: Boolean,
@@ -119,7 +123,7 @@ fun AccountScreen(
                 ) {
                     SettingRow(
                         title = "深色模式",
-                        subtitle = "支持 Android 16 动态取色，切换后立即生效",
+                        subtitle = "支持 Android 16 动态取色与莫兰迪主题色，切换立即生效",
                         trailing = { ValueTag(themeModeLabel(themeMode)) }
                     )
                     Hairline()
@@ -147,6 +151,34 @@ fun AccountScreen(
                             onClick = { onThemeModeChange(ThemeMode.Light) },
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                    Hairline()
+                    SettingRow(
+                        title = "主题配色",
+                        subtitle = "莫兰迪低饱和配色方案，保持高对比清爽卡片阅读",
+                        trailing = { ValueTag(themePreset.label) }
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 15.dp, end = 15.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ThemePreset.entries.chunked(3).forEach { rowPresets ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowPresets.forEach { preset ->
+                                    ThemePresetOption(
+                                        preset = preset,
+                                        selected = themePreset == preset,
+                                        onClick = { onThemePresetChange(preset) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
                     }
                     Hairline()
                     SettingRow(
@@ -584,6 +616,58 @@ private fun ThemeModeOption(
             color = if (selected) colors.onAccent else colors.textDim,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun ThemePresetOption(
+    preset: ThemePreset,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AppTheme.colors
+    val shape = RoundedCornerShape(10.dp)
+    val (swatchA, swatchB) = MorandiPresets.swatchFor(preset)
+    Row(
+        modifier = modifier
+            .height(38.dp)
+            .clip(shape)
+            .background(if (selected) colors.accent else colors.surfaceAlt)
+            .border(
+                width = 1.dp,
+                color = if (selected) colors.accent else colors.borderSoft,
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(11.dp)
+                .clip(CircleShape)
+                .background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(swatchA, swatchB)
+                    )
+                )
+                .border(
+                    width = 0.8.dp,
+                    color = if (selected) Color.White.copy(alpha = 0.75f) else colors.border,
+                    shape = CircleShape
+                )
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = preset.label,
+            color = if (selected) colors.onAccent else colors.textDim,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

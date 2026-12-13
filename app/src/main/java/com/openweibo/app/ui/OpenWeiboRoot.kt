@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -227,6 +229,7 @@ fun OpenWeiboRoot(
     onSharedUrisConsumed: () -> Unit = {}
 ) {
     val themeMode by container.settingsStore.themeMode.collectAsStateWithLifecycle()
+    val themePreset by container.settingsStore.themePreset.collectAsStateWithLifecycle()
     val ignoredUpdateVersion by container.settingsStore.ignoredUpdateVersion.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
     val darkTheme = when (themeMode) {
@@ -242,7 +245,7 @@ fun OpenWeiboRoot(
         controller.isAppearanceLightNavigationBars = !darkTheme
     }
 
-    OpenWeiboTheme(darkTheme = darkTheme) {
+    OpenWeiboTheme(darkTheme = darkTheme, themePreset = themePreset) {
         val colors = AppTheme.colors
         val session by container.sessionManager.session.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
@@ -1619,8 +1622,9 @@ private fun MainScaffold(
         ) {
             val refreshSoundEnabled by container.settingsStore.refreshSoundEnabled.collectAsStateWithLifecycle()
             val refreshSoundStyle by container.settingsStore.refreshSoundStyle.collectAsStateWithLifecycle()
+            val themePreset by container.settingsStore.themePreset.collectAsStateWithLifecycle()
             val inChatThread = tab == MainTab.Chat && chatThread != null
-            val nonFeedBottomPadding = if (tab == MainTab.Timeline || inChatThread) 0.dp else 60.dp
+            val nonFeedBottomPadding = if (tab == MainTab.Timeline || inChatThread) 0.dp else 74.dp
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1705,6 +1709,8 @@ private fun MainScaffold(
                     MainTab.Account -> AccountScreen(
                         session = session,
                         themeMode = themeMode,
+                        themePreset = themePreset,
+                        onThemePresetChange = { container.settingsStore.setThemePreset(it) },
                         currentVersion = currentVersion,
                         latestVersion = latestVersion,
                         checkingUpdate = checkingUpdate,
@@ -1986,17 +1992,28 @@ private fun MainBottomBar(
     onSelect: (MainTab) -> Unit
 ) {
     val colors = AppTheme.colors
-    Column(
+    val dockShape = RoundedCornerShape(28.dp)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.chrome)
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Hairline()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .height(52.dp)
+                .widthIn(max = 420.dp)
+                .shadow(
+                    elevation = if (colors.isDark) 14.dp else 10.dp,
+                    shape = dockShape,
+                    ambientColor = Color.Black.copy(alpha = if (colors.isDark) 0.45f else 0.14f),
+                    spotColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.18f)
+                )
+                .clip(dockShape)
+                .background(colors.glassSurface)
+                .border(1.dp, colors.glassBorder, dockShape)
+                .height(54.dp)
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -2005,8 +2022,13 @@ private fun MainBottomBar(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(42.dp)
+                        .padding(horizontal = 4.dp)
                         .clip(CircleShape)
+                        .background(
+                            if (active) colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.13f)
+                            else Color.Transparent
+                        )
                         .clickable { onSelect(tab) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -2014,8 +2036,8 @@ private fun MainBottomBar(
                         Icon(
                             imageVector = tab.icon,
                             contentDescription = tab.label,
-                            tint = if (active) colors.accent else colors.accent.copy(alpha = 0.45f),
-                            modifier = Modifier.size(24.dp)
+                            tint = if (active) colors.accent else colors.textFaint,
+                            modifier = Modifier.size(23.dp)
                         )
                         if (hasUpdate && tab == MainTab.Account) {
                             Box(

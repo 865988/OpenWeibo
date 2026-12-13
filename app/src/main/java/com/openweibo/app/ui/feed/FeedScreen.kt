@@ -11,6 +11,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -463,8 +464,10 @@ fun FeedScreen(
                 ) {
                     Box(
                         modifier = Modifier
+                            .shadow(6.dp, CircleShape)
                             .clip(CircleShape)
-                            .background(AppTheme.colors.accent.copy(alpha = 0.92f))
+                            .background(AppTheme.colors.accent.copy(alpha = 0.88f))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -499,10 +502,14 @@ fun FeedScreen(
                     enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                     exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
                 ) {
+                    val dropdownShape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(AppTheme.colors.bg)
+                            .shadow(10.dp, dropdownShape)
+                            .clip(dropdownShape)
+                            .background(AppTheme.colors.glassSurface)
+                            .border(1.dp, AppTheme.colors.glassBorder, dropdownShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
@@ -542,7 +549,7 @@ fun FeedScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 18.dp, bottom = 74.dp),
+                .padding(end = 18.dp, bottom = 86.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -554,9 +561,10 @@ fun FeedScreen(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
+                        .shadow(6.dp, CircleShape)
                         .clip(CircleShape)
-                        .background(AppTheme.colors.surfaceRaised)
-                        .border(0.5.dp, AppTheme.colors.border, CircleShape)
+                        .background(AppTheme.colors.glassSurface)
+                        .border(1.dp, AppTheme.colors.glassBorder, CircleShape)
                         .clickable {
                             scope.launch {
                                 listState.animateScrollToItem(0)
