@@ -137,8 +137,16 @@ class UpdateChecker(private val context: Context) {
         private val TRUSTED_DOWNLOAD_HOSTS = listOf(
             "github.com",
             "objects.githubusercontent.com",
-            "release-assets.githubusercontent.com"
+            "release-assets.githubusercontent.com",
+            "gh-proxy.com"
         )
+
+        fun proxyDownloadUrl(githubUrl: String): String {
+            val trimmed = githubUrl.trim()
+            if (!isTrustedGitHubDownloadUrl(trimmed)) return trimmed
+            if (trimmed.startsWith("https://gh-proxy.com/", ignoreCase = true)) return trimmed
+            return "https://gh-proxy.com/$trimmed"
+        }
 
         fun normalizeVersion(raw: String): String =
             raw.trim().removePrefix("v").removePrefix("V")

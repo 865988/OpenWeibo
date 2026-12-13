@@ -120,6 +120,7 @@ import com.openweibo.app.data.SaveResult
 import com.openweibo.app.data.Session
 import com.openweibo.app.data.ThemeMode
 import com.openweibo.app.data.UpdateCheckResult
+import com.openweibo.app.data.UpdateChecker
 import com.openweibo.app.data.VideoPreview
 import com.openweibo.app.data.VideoStream
 import com.openweibo.app.data.WeiboImage
@@ -1374,6 +1375,9 @@ fun OpenWeiboRoot(
             dialogUpdate?.let { update ->
                 AlertDialog(
                     onDismissRequest = { showUpdateDialog = false },
+                    containerColor = colors.surface,
+                    titleContentColor = colors.text,
+                    textContentColor = colors.textDim,
                     title = {
                         Text(
                             text = "发现新版本 v${update.latestVersion}",
@@ -1383,7 +1387,7 @@ fun OpenWeiboRoot(
                     text = {
                         Column {
                             Text(
-                                text = "当前版本：v${update.currentVersion}",
+                                text = "当前版本 v${update.currentVersion}",
                                 color = colors.textFaint,
                                 fontSize = 12.5.sp
                             )
@@ -1396,34 +1400,72 @@ fun OpenWeiboRoot(
                                     lineHeight = 19.sp
                                 )
                             }
+                            Spacer(Modifier.height(14.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.accent)
+                                        .clickable {
+                                            showUpdateDialog = false
+                                            val proxyUrl = UpdateChecker.proxyDownloadUrl(update.downloadUrl)
+                                            if (!container.updateChecker.openDownloadInBrowser(proxyUrl)) {
+                                                notify("无法打开浏览器，请手动访问 GitHub Releases 下载")
+                                            }
+                                        }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "代理加速下载",
+                                        color = colors.onAccent,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.surfaceAlt)
+                                        .border(1.dp, colors.border, RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            showUpdateDialog = false
+                                            if (!container.updateChecker.openDownloadInBrowser(update.downloadUrl)) {
+                                                notify("无法打开浏览器，请手动访问 GitHub Releases 下载")
+                                            }
+                                        }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "GitHub 直连",
+                                        color = colors.text,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
                         }
                     },
                     confirmButton = {
-                        TextButton(
-                            onClick = {
-                                showUpdateDialog = false
-                                if (!container.updateChecker.openDownloadInBrowser(update.downloadUrl)) {
-                                    notify("无法打开浏览器，请手动访问 GitHub Releases 下载")
-                                }
-                            }
-                        ) {
-                            Text("浏览器下载")
+                        TextButton(onClick = { showUpdateDialog = false }) {
+                            Text("暂不更新")
                         }
                     },
                     dismissButton = {
-                        Row {
-                            TextButton(
-                                onClick = {
-                                    container.settingsStore.setIgnoredUpdateVersion(update.latestVersion)
-                                    showUpdateDialog = false
-                                    notify("已忽略 v${update.latestVersion} 提醒")
-                                }
-                            ) {
-                                Text("忽略此版本")
+                        TextButton(
+                            onClick = {
+                                container.settingsStore.setIgnoredUpdateVersion(update.latestVersion)
+                                showUpdateDialog = false
+                                notify("已忽略 v${update.latestVersion} 提醒")
                             }
-                            TextButton(onClick = { showUpdateDialog = false }) {
-                                Text("暂不更新")
-                            }
+                        ) {
+                            Text("忽略此版本")
                         }
                     }
                 )
