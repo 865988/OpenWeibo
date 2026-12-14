@@ -101,11 +101,15 @@ fun ImageViewer(
 
     var menuOpen by remember { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
+    var playingLivePhotoPage by remember { mutableStateOf<Int?>(null) }
     val dragOffsetY = remember { Animatable(0f) }
     val dismissThresholdPx = remember(density) { with(density) { 130.dp.toPx() } }
 
     // Preload adjacent full-resolution images in the background for near-instant swiping.
     LaunchedEffect(pagerState.currentPage, images) {
+        if (playingLivePhotoPage != null && playingLivePhotoPage != pagerState.currentPage) {
+            playingLivePhotoPage = null
+        }
         val loader = SingletonImageLoader.get(context)
         listOf(pagerState.currentPage + 1, pagerState.currentPage - 1)
             .filter { it in images.indices }
@@ -216,6 +220,13 @@ fun ImageViewer(
                     modifier = Modifier.fillMaxSize()
                 )
 
+                if (image.isLivePhoto && playingLivePhotoPage == page) {
+                    LivePhotoPlayerOverlay(
+                        videoUrl = image.livePhotoUrl,
+                        onStop = { playingLivePhotoPage = null }
+                    )
+                }
+
                 if (!imageState.isImageDisplayed) {
                     CircularProgressIndicator(
                         modifier = Modifier
@@ -276,10 +287,42 @@ fun ImageViewer(
                         overflow = TextOverflow.Ellipsis
                     )
                     MonoLabel(
-                        text = if (current.isGif) "GIF 动图 · 双指缩放 · 下拉关闭" else "原图 · 双指缩放 · 下拉关闭",
+                        text = when {
+                            current.isLivePhoto -> "实况图 · 点击 LIVE 播放动态"
+                            current.isGif -> "GIF 动图 · 双指缩放 · 下拉关闭"
+                            else -> "原图 · 双指缩放 · 下拉关闭"
+                        },
                         color = Color.White.copy(alpha = 0.55f),
                         size = 9.5
                     )
+                }
+                if (current.isLivePhoto) {
+                    val isPlayingLive = playingLivePhotoPage == pagerState.currentPage
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (isPlayingLive) Color(0xFFFFB74D).copy(alpha = 0.88f)
+                                else Color.White.copy(alpha = 0.16f)
+                            )
+                            .border(
+                                1.dp,
+                                if (isPlayingLive) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.28f),
+                                CircleShape
+                            )
+                            .clickable {
+                                playingLivePhotoPage = if (isPlayingLive) null else pagerState.currentPage
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = if (isPlayingLive) "LIVE 播放中" else "LIVE",
+                            color = if (isPlayingLive) Color.Black else Color.White,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(Modifier.size(8.dp))
                 }
                 Box(
                     modifier = Modifier
@@ -496,3 +539,54 @@ private fun imageSizeLabel(image: WeiboImage): String {
         "原图"
     }
 }
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun LivePhotoPlayerOverlay(
+    videoUrl: String,
+    onStop: () -> Unit
+) {
+    val context = LocalContext.current
+    val player = remember(videoUrl) {
+        val dataSourceFactory = com.openweibo.app.data.ScopedCookieHttpDataSource.Factory(
+            cookies = "",
+            userAgent = "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
+        )
+        androidx.media3.exoplayer.ExoPlayer.Builder(context)
+            .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
+            )
+            .build()
+            .apply {
+                repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+                setMediaItem(androidx.media3.common.MediaItem.fromUri(videoUrl))
+                prepare()
+                playWhenReady = true
+            }
+    }
+
+    androidx.compose.runtime.DisposableEffect(player) {
+        onDispose {
+            player.release()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(onClick = onStop)
+    ) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                androidx.media3.ui.PlayerView(ctx).apply {
+                    this.player = player
+                    useController = false
+                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+

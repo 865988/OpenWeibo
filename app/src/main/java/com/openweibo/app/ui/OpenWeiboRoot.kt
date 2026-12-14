@@ -207,6 +207,7 @@ private sealed interface OverlayTarget {
     data class Followers(val user: WeiboUser) : OverlayTarget
     data class Following(val user: WeiboUser) : OverlayTarget
     data object History : OverlayTarget
+    data object Favorites : OverlayTarget
     data class Compose(val initialMedia: List<MediaFile> = emptyList()) : OverlayTarget
     data class Edit(val post: WeiboPost, val editable: EditablePost) : OverlayTarget
 }
@@ -229,10 +230,14 @@ private enum class MainTab(val label: String, val icon: ImageVector) {
 fun OpenWeiboRoot(
     container: AppContainer,
     incomingSharedUris: List<Uri> = emptyList(),
-    onSharedUrisConsumed: () -> Unit = {}
+    onSharedUrisConsumed: () -> Unit = {},
+    incomingWeiboUrl: String? = null,
+    onWeiboUrlConsumed: () -> Unit = {},
+    inPipMode: Boolean = false
 ) {
     val themeMode by container.settingsStore.themeMode.collectAsStateWithLifecycle()
     val themePreset by container.settingsStore.themePreset.collectAsStateWithLifecycle()
+    val fontSizeScale by container.settingsStore.fontSizeScale.collectAsStateWithLifecycle()
     val ignoredUpdateVersion by container.settingsStore.ignoredUpdateVersion.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
     val darkTheme = when (themeMode) {
@@ -248,7 +253,11 @@ fun OpenWeiboRoot(
         controller.isAppearanceLightNavigationBars = !darkTheme
     }
 
-    OpenWeiboTheme(darkTheme = darkTheme, themePreset = themePreset) {
+    OpenWeiboTheme(
+        darkTheme = darkTheme,
+        themePreset = themePreset,
+        fontSizeScale = fontSizeScale
+    ) {
         val colors = AppTheme.colors
         val session by container.sessionManager.session.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
@@ -272,6 +281,7 @@ fun OpenWeiboRoot(
         var pendingMessageUser by remember { mutableStateOf<WeiboUser?>(null) }
         var pendingMainTab by remember { mutableStateOf<MainTab?>(null) }
         var overflowTarget by remember { mutableStateOf<WeiboPost?>(null) }
+        var freeSelectTextTarget by remember { mutableStateOf<String?>(null) }
         var repostMenuTarget by remember { mutableStateOf<WeiboPost?>(null) }
         var repostSheetTarget by remember { mutableStateOf<WeiboPost?>(null) }
         var outerRepostDraft by rememberSaveable { mutableStateOf("") }
@@ -284,6 +294,7 @@ fun OpenWeiboRoot(
         var cacheSizeLabel by remember { mutableStateOf("计算中") }
         val currentVersion = remember { container.updateChecker.currentVersionName() }
         val mutedUids by container.mutedUsersStore.mutedUids.collectAsStateWithLifecycle()
+        val mutedKeywords by container.mutedKeywordsStore.keywords.collectAsStateWithLifecycle()
         val historyPosts by container.historyStore.items.collectAsStateWithLifecycle()
         val visibleUpdateVersion = availableUpdate?.latestVersion?.takeIf {
             it.isNotBlank() && it != ignoredUpdateVersion
@@ -700,6 +711,80 @@ fun OpenWeiboRoot(
             notify("微博已更新", long = true)
         }
 
+        LaunchedEffect(incomingWeiboUrl, session) {
+            val rawUrl = incomingWeiboUrl?.trim().orEmpty()
+            val activeSession = session
+            if (rawUrl.isBlank() || activeSession == null) return@LaunchedEffect
+            onWeiboUrlConsumed()
+            val parsedUri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return@LaunchedEffect
+            val segments = parsedUri.pathSegments.orEmpty()
+            val first = segments.getOrNull(0).orEmpty().lowercase()
+            val second = segments.getOrNull(1).orEmpty()
+            when {
+                (first == "detail" || first == "status") && second.isNotBlank() -> {
+                    notify("正在打开微博…")
+                    runCatching { container.api.fetchPost(activeSession, second) }
+                        .onSuccess { post ->
+                            if (post != null) {
+                                openPost(post, DetailTab.Comments, scrollToSection = false)
+                            } else {
+                                notify("未找到对应微博")
+                            }
+                        }
+                        .onFailure { notify(it.message ?: "无法加载该微博") }
+                }
+                (first == "u" || first == "profile") && second.isNotBlank() -> {
+                    openUserByUid(second)
+                }
+                first == "n" && second.isNotBlank() -> {
+                    val decoded = Uri.decode(second)
+                    runCatching { container.api.searchUsers(activeSession, decoded) }
+                        .onSuccess { users ->
+                            val match = users.firstOrNull {
+                                it.screenName.equals(decoded, ignoreCase = true)
+                            } ?: users.firstOrNull()
+                            if (match != null) openProfile(match) else notify("未找到用户 @$decoded")
+                        }
+                        .onFailure { notify("无法打开用户主页") }
+                }
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            container.postChanges.collect { change ->
+                when (change) {
+                    is PostChange.LikeToggled -> {
+                        overlays.indices.forEach { index ->
+                            val target = overlays[index].target
+                            if (target is OverlayTarget.Detail && target.post.id == change.postId) {
+                                overlays[index] = overlays[index].copy(
+                                    target = target.copy(
+                                        post = target.post.copy(
+                                            liked = change.liked,
+                                            likesCount = change.likesCount
+                                        )
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    is PostChange.FavoriteToggled -> {
+                        overlays.indices.forEach { index ->
+                            val target = overlays[index].target
+                            if (target is OverlayTarget.Detail && target.post.id == change.postId) {
+                                overlays[index] = overlays[index].copy(
+                                    target = target.copy(
+                                        post = target.post.copy(favorited = change.favorited)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
         val loggedIn = session != null
         val paletteOverlayOpen = overlays.isNotEmpty()
         val topOverlay = overlays.lastOrNull()?.target
@@ -751,15 +836,26 @@ fun OpenWeiboRoot(
                     LocalPostLikeHandler provides { post, like ->
                         val activeSession = container.sessionManager.current
                         if (activeSession != null && post.id.isNotBlank()) {
+                            val previousLiked = post.liked
+                            val previousCount = post.likesCount
+                            val nextCount = (previousCount + if (like) 1 else -1).coerceAtLeast(0)
+                            container.postChanges.tryEmit(
+                                PostChange.LikeToggled(post.id, like, nextCount)
+                            )
                             scope.launch {
                                 runCatching {
                                     container.api.setPostLike(activeSession, post.id, like)
                                 }.onFailure { error ->
+                                    container.postChanges.tryEmit(
+                                        PostChange.LikeToggled(post.id, previousLiked, previousCount)
+                                    )
                                     if (error is AuthenticationException) {
                                         closeOverlays()
                                         container.feedCacheStore.clearAll()
                                         container.sessionManager.clear()
                                         notify("登录已过期，请重新登录")
+                                    } else {
+                                        notify(error.message ?: if (like) "点赞失败" else "取消点赞失败")
                                     }
                                 }
                             }
@@ -873,6 +969,23 @@ fun OpenWeiboRoot(
                         feedRefreshToken += 1
                         notify("已解除全部屏蔽，正在刷新时间线")
                     },
+                    mutedKeywords = mutedKeywords,
+                    onAddMutedKeyword = { kw ->
+                        if (container.mutedKeywordsStore.add(kw)) {
+                            notify("已屏蔽关键词「$kw」")
+                        }
+                    },
+                    onRemoveMutedKeyword = { kw ->
+                        container.mutedKeywordsStore.remove(kw)
+                        feedRefreshToken += 1
+                        notify("已移除屏蔽词「$kw」")
+                    },
+                    onClearMutedKeywords = {
+                        container.mutedKeywordsStore.clearAll()
+                        feedRefreshToken += 1
+                        notify("已清空全部屏蔽词")
+                    },
+                    onOpenFavorites = { pushOverlay(OverlayTarget.Favorites) },
                     cacheSizeLabel = cacheSizeLabel,
                     onClearCache = ::clearAppCache
                 )
@@ -914,12 +1027,46 @@ fun OpenWeiboRoot(
                                 )
                             }
 
+                            is OverlayTarget.Favorites -> {
+                                val favoritesViewModel: com.openweibo.app.ui.favorites.FavoritesViewModel = viewModel(
+                                    key = "favorites-$sessionKey",
+                                    factory = com.openweibo.app.ui.favorites.FavoritesViewModel.factory(container)
+                                )
+                                com.openweibo.app.ui.favorites.FavoritesScreen(
+                                    viewModel = favoritesViewModel,
+                                    currentUid = currentSession.uid,
+                                    onClose = { popOverlay(entry.id) },
+                                    onOpenImages = ::openViewer,
+                                    onSaveImages = ::performSave,
+                                    onOpenComments = { post ->
+                                        openPost(post, DetailTab.Comments, scrollToSection = true)
+                                    },
+                                    onOpenReposts = { post ->
+                                        openPost(post, DetailTab.Reposts, scrollToSection = true)
+                                    },
+                                    onOpenVideo = ::openVideo,
+                                    onOpenUser = ::openProfile,
+                                    onOpenOriginal = { post ->
+                                        openPost(post, DetailTab.Comments, scrollToSection = false)
+                                    },
+                                    onManagePost = { manageTarget = it },
+                                    onSnackbar = { notify(it) },
+                                    onLoginExpired = {
+                                        closeOverlays()
+                                        container.sessionManager.clear()
+                                        notify("登录已过期，请重新登录")
+                                    }
+                                )
+                            }
+
                             is OverlayTarget.Detail -> {
                                 val detailViewModel: PostDetailViewModel = viewModel(
                                     key = "detail-$sessionKey-${target.post.id}",
                                     factory = PostDetailViewModel.factory(
-                                        container,
-                                        target.post.id
+                                        container = container,
+                                        statusId = target.post.id,
+                                        initialLiked = target.post.liked,
+                                        initialLikesCount = target.post.likesCount
                                     )
                                 )
                                 PostDetailScreen(
@@ -1140,6 +1287,7 @@ fun OpenWeiboRoot(
                         cookies = target.cookies,
                         downloading = videoSaving,
                         downloadProgress = videoSaveProgress,
+                        inPipMode = inPipMode,
                         onDownload = { stream ->
                             performVideoSave(target.title, target.cookies, stream)
                         },
@@ -1154,7 +1302,7 @@ fun OpenWeiboRoot(
                 val isOwnPost = session != null &&
                     post.user.id.trim().isNotEmpty() &&
                     post.user.id.trim() == session?.uid?.trim()
-                SharePostOverflowDialog(
+                com.openweibo.app.ui.components.SharePostOverflowDialog(
                     post = post,
                     isOwnPost = isOwnPost,
                     onDismiss = { overflowTarget = null },
@@ -1166,6 +1314,50 @@ fun OpenWeiboRoot(
                             .ifBlank { post.webUrl }
                         clipboard.setPrimaryClip(ClipData.newPlainText("微博正文", textToCopy))
                         notify("已复制微博内容")
+                    },
+                    onFreeSelectText = {
+                        overflowTarget = null
+                        val body = buildString {
+                            if (post.text.isNotBlank()) append(post.text)
+                            val rtText = post.retweet?.text.orEmpty()
+                            if (rtText.isNotBlank()) {
+                                if (isNotEmpty()) append("\n\n//@${post.retweet?.user?.screenName.orEmpty()}：\n")
+                                append(rtText)
+                            }
+                        }
+                        if (body.isNotBlank()) {
+                            freeSelectTextTarget = body
+                        }
+                    },
+                    onToggleFavorite = {
+                        overflowTarget = null
+                        val activeSession = container.sessionManager.current
+                        if (activeSession == null || post.id.isBlank()) return@SharePostOverflowDialog
+                        val nextFav = !post.favorited
+                        container.postChanges.tryEmit(
+                            PostChange.FavoriteToggled(post.id, nextFav)
+                        )
+                        scope.launch {
+                            try {
+                                container.api.setFavorite(activeSession, post.id, nextFav)
+                                notify(if (nextFav) "已收藏微博" else "已取消收藏")
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: AuthenticationException) {
+                                container.postChanges.tryEmit(
+                                    PostChange.FavoriteToggled(post.id, !nextFav)
+                                )
+                                closeOverlays()
+                                container.feedCacheStore.clearAll()
+                                container.sessionManager.clear()
+                                notify("登录已过期，请重新登录")
+                            } catch (error: Exception) {
+                                container.postChanges.tryEmit(
+                                    PostChange.FavoriteToggled(post.id, !nextFav)
+                                )
+                                notify(error.message ?: if (nextFav) "收藏失败，请重试" else "取消收藏失败，请重试")
+                            }
+                        }
                     },
                     onShare = {
                         overflowTarget = null
@@ -1243,6 +1435,20 @@ fun OpenWeiboRoot(
                         overflowTarget = null
                         requestDelete(post)
                     }
+                )
+            }
+
+            freeSelectTextTarget?.let { selectableText ->
+                com.openweibo.app.ui.components.FreeSelectTextDialog(
+                    text = selectableText,
+                    onCopyAll = {
+                        val clipboard = container.appContext
+                            .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("微博正文", selectableText))
+                        freeSelectTextTarget = null
+                        notify("已复制全部文字")
+                    },
+                    onDismiss = { freeSelectTextTarget = null }
                 )
             }
 
@@ -1532,6 +1738,11 @@ private fun MainScaffold(
     onCheckUpdate: () -> Unit,
     mutedCount: Int,
     onClearMuted: () -> Unit,
+    mutedKeywords: List<String>,
+    onAddMutedKeyword: (String) -> Unit,
+    onRemoveMutedKeyword: (String) -> Unit,
+    onClearMutedKeywords: () -> Unit,
+    onOpenFavorites: () -> Unit,
     cacheSizeLabel: String,
     onClearCache: () -> Unit
 ) {
@@ -1750,35 +1961,45 @@ private fun MainScaffold(
                         }
                     }
 
-                    MainTab.Account -> AccountScreen(
-                        session = session,
-                        themeMode = themeMode,
-                        themePreset = themePreset,
-                        onThemePresetChange = { container.settingsStore.setThemePreset(it) },
-                        currentVersion = currentVersion,
-                        latestVersion = latestVersion,
-                        checkingUpdate = checkingUpdate,
-                        onCheckUpdate = onCheckUpdate,
-                        mutedCount = mutedCount,
-                        onClearMuted = onClearMuted,
-                        cacheSizeLabel = cacheSizeLabel,
-                        onClearCache = onClearCache,
-                        refreshSoundEnabled = refreshSoundEnabled,
-                        onRefreshSoundChange = { enabled ->
-                            container.settingsStore.setRefreshSoundEnabled(enabled)
-                            if (enabled) container.refreshSoundPlayer.play(refreshSoundStyle)
-                        },
-                        refreshSoundStyle = refreshSoundStyle,
-                        onRefreshSoundStyleChange = { style ->
-                            container.settingsStore.setRefreshSoundStyle(style)
-                            container.refreshSoundPlayer.play(style)
-                        },
-                        onThemeModeChange = onThemeModeChange,
-                        onOpenProfile = { onOpenUser(session.toWeiboUser()) },
-                        onOpenFollowers = onOpenFollowers,
-                        onOpenFollowing = onOpenFollowing,
-                        onLogout = onLogout
-                    )
+                    MainTab.Account -> {
+                        val fontSizeScale by container.settingsStore.fontSizeScale.collectAsStateWithLifecycle()
+                        AccountScreen(
+                            session = session,
+                            themeMode = themeMode,
+                            themePreset = themePreset,
+                            onThemePresetChange = { container.settingsStore.setThemePreset(it) },
+                            fontSizeScale = fontSizeScale,
+                            onFontSizeScaleChange = { container.settingsStore.setFontSizeScale(it) },
+                            currentVersion = currentVersion,
+                            latestVersion = latestVersion,
+                            checkingUpdate = checkingUpdate,
+                            onCheckUpdate = onCheckUpdate,
+                            mutedCount = mutedCount,
+                            onClearMuted = onClearMuted,
+                            mutedKeywords = mutedKeywords,
+                            onAddMutedKeyword = onAddMutedKeyword,
+                            onRemoveMutedKeyword = onRemoveMutedKeyword,
+                            onClearMutedKeywords = onClearMutedKeywords,
+                            cacheSizeLabel = cacheSizeLabel,
+                            onClearCache = onClearCache,
+                            refreshSoundEnabled = refreshSoundEnabled,
+                            onRefreshSoundChange = { enabled ->
+                                container.settingsStore.setRefreshSoundEnabled(enabled)
+                                if (enabled) container.refreshSoundPlayer.play(refreshSoundStyle)
+                            },
+                            refreshSoundStyle = refreshSoundStyle,
+                            onRefreshSoundStyleChange = { style ->
+                                container.settingsStore.setRefreshSoundStyle(style)
+                                container.refreshSoundPlayer.play(style)
+                            },
+                            onThemeModeChange = onThemeModeChange,
+                            onOpenProfile = { onOpenUser(session.toWeiboUser()) },
+                            onOpenFavorites = onOpenFavorites,
+                            onOpenFollowers = onOpenFollowers,
+                            onOpenFollowing = onOpenFollowing,
+                            onLogout = onLogout
+                        )
+                    }
                 }
             }
 
@@ -2099,77 +2320,6 @@ private fun MainBottomBar(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SharePostOverflowDialog(
-    post: WeiboPost,
-    isOwnPost: Boolean,
-    onDismiss: () -> Unit,
-    onCopy: () -> Unit,
-    onShare: () -> Unit,
-    onSaveImages: () -> Unit,
-    onOpenInBrowser: () -> Unit,
-    onUnfollow: () -> Unit,
-    onMuteAuthor: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val colors = AppTheme.colors
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.surface)
-                .padding(vertical = 8.dp)
-        ) {
-            OverflowMenuItem(label = "复制", onClick = onCopy)
-            OverflowMenuItem(label = "分享", onClick = onShare)
-            if (post.allImages.isNotEmpty()) {
-                OverflowMenuItem(
-                    label = "保存全部原图（${post.allImages.size} 张）",
-                    onClick = onSaveImages
-                )
-            }
-            if (post.webUrl.startsWith("https://")) {
-                OverflowMenuItem(label = "在浏览器中打开", onClick = onOpenInBrowser)
-            }
-            if (isOwnPost) {
-                OverflowMenuItem(label = "编辑微博", onClick = onEdit)
-                OverflowMenuItem(label = "删除微博", danger = true, onClick = onDelete)
-            } else {
-                OverflowMenuItem(label = "取消关注", onClick = onUnfollow)
-                OverflowMenuItem(
-                    label = "屏蔽 @${post.user.screenName} 的微博",
-                    onClick = onMuteAuthor
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun OverflowMenuItem(
-    label: String,
-    danger: Boolean = false,
-    onClick: () -> Unit
-) {
-    val colors = AppTheme.colors
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 15.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Text(
-            text = label,
-            color = if (danger) colors.danger else colors.text,
-            fontSize = 15.5.sp,
-            lineHeight = 22.sp
-        )
     }
 }
 

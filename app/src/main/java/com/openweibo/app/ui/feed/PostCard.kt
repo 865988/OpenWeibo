@@ -109,8 +109,8 @@ fun PostCard(
     val repostHandler = LocalPostRepostHandler.current
     val likeHandler = LocalPostLikeHandler.current
     val detailTopHandler = LocalPostDetailTopHandler.current
-    var liked by rememberSaveable(post.id) { mutableStateOf(false) }
-    val displayedLikes = (post.likesCount + if (liked) 1 else 0).coerceAtLeast(0)
+    val liked = post.liked
+    val displayedLikes = post.likesCount.coerceAtLeast(0)
     val cardBringIntoView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     val cardScope = rememberCoroutineScope()
 
@@ -332,9 +332,7 @@ fun PostCard(
                     contentDescription = if (liked) "取消点赞" else "点赞",
                     tint = if (liked) colors.danger else colors.textDim,
                     onClick = {
-                        val next = !liked
-                        liked = next
-                        likeHandler?.invoke(post, next)
+                        likeHandler?.invoke(post, !liked)
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -683,7 +681,11 @@ fun ImageGrid(
                 modifier = Modifier.fillMaxSize()
             )
             ImageHint(
-                label = if (single.isGif) "GIF" else "原图",
+                label = when {
+                    single.isLivePhoto -> "LIVE"
+                    single.isGif -> "GIF"
+                    else -> "原图"
+                },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(8.dp)
@@ -714,8 +716,16 @@ fun ImageGrid(
                                 url = display[index].thumbnailUrl,
                                 modifier = Modifier.fillMaxSize()
                             )
-                            if (display[index].isGif) {
-                                GifBadge(
+                            if (display[index].isLivePhoto) {
+                                MediaTagBadge(
+                                    label = "LIVE",
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(6.dp)
+                                )
+                            } else if (display[index].isGif) {
+                                MediaTagBadge(
+                                    label = "GIF",
                                     modifier = Modifier
                                         .align(Alignment.TopStart)
                                         .padding(6.dp)
@@ -748,7 +758,7 @@ fun ImageGrid(
 }
 
 @Composable
-private fun GifBadge(modifier: Modifier = Modifier) {
+private fun MediaTagBadge(label: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(4.dp))
@@ -756,7 +766,7 @@ private fun GifBadge(modifier: Modifier = Modifier) {
             .padding(horizontal = 5.dp, vertical = 2.dp)
     ) {
         Text(
-            text = "GIF",
+            text = label,
             color = Color.White.copy(alpha = 0.92f),
             style = monoStyle(7.5, letterSpacing = 0.5)
         )

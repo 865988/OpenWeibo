@@ -63,7 +63,11 @@ class ComposeViewModel(
 
     private val _state = MutableStateFlow(
         ComposeUiState(
-            content = editingPost?.text?.take(MAX_CONTENT_LENGTH).orEmpty(),
+            content = if (editingPost != null) {
+                editingPost.text.take(MAX_CONTENT_LENGTH)
+            } else {
+                container.draftStore.loadComposeDraft().take(MAX_CONTENT_LENGTH)
+            },
             editing = editingPost != null,
             existingImageCount = editingPost?.picIds?.size ?: 0
         )
@@ -80,6 +84,9 @@ class ComposeViewModel(
 
     fun updateContent(value: String) {
         val clipped = value.take(MAX_CONTENT_LENGTH)
+        if (editingPost == null) {
+            container.draftStore.saveComposeDraft(clipped)
+        }
         _state.update {
             it.copy(
                 content = clipped,
@@ -228,6 +235,9 @@ class ComposeViewModel(
                     editTarget != null -> editPost(session, snapshot, editTarget)
                     video != null -> publishVideo(session, snapshot, video)
                     else -> publishImages(session, snapshot)
+                }
+                if (editingPost == null) {
+                    container.draftStore.clearComposeDraft()
                 }
                 _state.update {
                     it.copy(

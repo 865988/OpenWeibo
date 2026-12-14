@@ -634,6 +634,80 @@ class WeiboApi(
         true
     }
 
+    suspend fun setFavorite(
+        session: Session,
+        statusId: String,
+        favorite: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        val path = if (favorite) "/api/favorites/create" else "/api/favorites/destroy"
+        val root = executeFormPost(
+            path = path,
+            session = session,
+            fields = listOf("id" to statusId),
+            referer = "https://m.weibo.cn/detail/$statusId"
+        )
+        ensureWriteOk(root, if (favorite) "收藏失败，请重试" else "取消收藏失败，请重试")
+        true
+    }
+
+    suspend fun fetchFavorites(
+        session: Session,
+        page: Int
+    ): FeedPage = withContext(Dispatchers.IO) {
+        val mobileEndpoints = listOf(
+            "https://m.weibo.cn/api/container/getIndex?containerid=230259&page=$page",
+            "https://m.weibo.cn/api/favorites/index?page=$page"
+        )
+        var lastError: Exception? = null
+        for (url in mobileEndpoints) {
+            try {
+                val root = executeMobileJson(url, session.cookies)
+                val parsed = WeiboParser.parseFavoritesPage(root, page)
+                if (parsed.posts.isNotEmpty() || page > 1) return@withContext parsed
+            } catch (error: AuthenticationException) {
+                throw error
+            } catch (error: Exception) {
+                lastError = error
+            }
+        }
+        try {
+            val desktopUrl = "https://weibo.com/ajax/favorites/all_fav?page=$page"
+            val root = executeDesktopJson(desktopUrl)
+            return@withContext WeiboParser.parseFavoritesPage(root, page)
+        } catch (error: AuthenticationException) {
+            throw error
+        } catch (error: Exception) {
+            lastError = error
+        }
+        throw lastError ?: WeiboApiException(-1, "收藏列表加载失败，请重试")
+    }
+
+    suspend fun fetchPost(
+        session: Session,
+        idOrBid: String
+    ): WeiboPost? = withContext(Dispatchers.IO) {
+        val clean = idOrBid.trim()
+        if (clean.isBlank()) return@withContext null
+        val mobileUrl = "https://m.weibo.cn/statuses/show".toHttpUrl().newBuilder()
+            .addQueryParameter("id", clean)
+            .build()
+            .toString()
+        try {
+            val root = executeMobileJson(mobileUrl, session.cookies)
+            WeiboParser.parseSingleStatus(root)?.let { return@withContext it }
+        } catch (error: AuthenticationException) {
+            throw error
+        } catch (_: Exception) {
+            // Fall through to desktop endpoint.
+        }
+        val desktopUrl = "https://weibo.com/ajax/statuses/show".toHttpUrl().newBuilder()
+            .addQueryParameter("id", clean)
+            .build()
+            .toString()
+        val root = executeDesktopJson(desktopUrl)
+        WeiboParser.parseSingleStatus(root)
+    }
+
     suspend fun setCommentLike(
         session: Session,
         commentId: String,

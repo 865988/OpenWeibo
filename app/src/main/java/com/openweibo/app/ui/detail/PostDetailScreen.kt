@@ -127,7 +127,7 @@ fun PostDetailScreen(
     val context = LocalContext.current
     val overflowHandler = LocalPostOverflowHandler.current
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var commentDraft by rememberSaveable { mutableStateOf("") }
+    var commentDraft by rememberSaveable(post.id) { mutableStateOf(viewModel.loadCommentDraft()) }
     var repostDraft by rememberSaveable { mutableStateOf("") }
     var dualChecked by rememberSaveable { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<ActiveSheet?>(null) }
@@ -157,6 +157,7 @@ fun PostDetailScreen(
     LaunchedEffect(state.commentResetToken) {
         if (state.commentResetToken > 0) {
             commentDraft = ""
+            viewModel.clearCommentDraft()
             dualChecked = false
             activeSheet = null
         }
@@ -519,7 +520,10 @@ fun PostDetailScreen(
                 placeholder = "说点什么吧......",
                 dualOptionLabel = "同时转发",
                 value = commentDraft,
-                onValueChange = { commentDraft = it },
+                onValueChange = {
+                    commentDraft = it
+                    viewModel.saveCommentDraft(it)
+                },
                 dualChecked = dualChecked,
                 onDualCheckedChange = { dualChecked = it },
                 allowEmptySubmit = false,

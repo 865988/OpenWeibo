@@ -68,6 +68,18 @@ class SearchViewModel(
                             if (post.id == change.post.id) change.post else post
                         }
                     )
+                    is PostChange.LikeToggled -> _state.value.copy(
+                        posts = _state.value.posts.map { post ->
+                            if (post.id == change.postId) {
+                                post.copy(liked = change.liked, likesCount = change.likesCount)
+                            } else post
+                        }
+                    )
+                    is PostChange.FavoriteToggled -> _state.value.copy(
+                        posts = _state.value.posts.map { post ->
+                            if (post.id == change.postId) post.copy(favorited = change.favorited) else post
+                        }
+                    )
                 }
             }
         }

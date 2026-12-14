@@ -74,6 +74,26 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
                             if (post.id == change.post.id) change.post else post
                         }
                     )
+                    is PostChange.LikeToggled -> _state.value.copy(
+                        posts = _state.value.posts.map { post ->
+                            if (post.id == change.postId) {
+                                post.copy(liked = change.liked, likesCount = change.likesCount)
+                            } else post
+                        },
+                        myPosts = _state.value.myPosts.map { post ->
+                            if (post.id == change.postId) {
+                                post.copy(liked = change.liked, likesCount = change.likesCount)
+                            } else post
+                        }
+                    )
+                    is PostChange.FavoriteToggled -> _state.value.copy(
+                        posts = _state.value.posts.map { post ->
+                            if (post.id == change.postId) post.copy(favorited = change.favorited) else post
+                        },
+                        myPosts = _state.value.myPosts.map { post ->
+                            if (post.id == change.postId) post.copy(favorited = change.favorited) else post
+                        }
+                    )
                 }
             }
         }
@@ -86,7 +106,25 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
         }
+        viewModelScope.launch {
+            container.mutedKeywordsStore.keywords.collect { keywords ->
+                if (keywords.isNotEmpty()) {
+                    _state.value = _state.value.copy(
+                        posts = _state.value.posts.filterNot {
+                            container.mutedKeywordsStore.matches(it, keywords)
+                        }
+                    )
+                }
+            }
+        }
     }
+
+    private fun isMutedPost(
+        post: WeiboPost,
+        mutedUids: Set<String> = container.mutedUsersStore.mutedUids.value,
+        mutedKeywords: List<String> = container.mutedKeywordsStore.keywords.value
+    ): Boolean = post.user.id in mutedUids ||
+        container.mutedKeywordsStore.matches(post, mutedKeywords)
 
     fun start() {
         if (started) return
@@ -96,7 +134,10 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
             viewModelScope.launch {
                 val cached = container.feedCacheStore.load(uid)
                 val muted = container.mutedUsersStore.mutedUids.value
-                val visibleCached = cached?.posts?.filterNot { it.user.id in muted }.orEmpty()
+                val keywords = container.mutedKeywordsStore.keywords.value
+                val visibleCached = cached?.posts?.filterNot {
+                    isMutedPost(it, muted, keywords)
+                }.orEmpty()
                 if (cached != null && visibleCached.isNotEmpty() && _state.value.posts.isEmpty()) {
                     _state.value = _state.value.copy(
                         posts = visibleCached,
@@ -335,8 +376,9 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun applyFirstPage(uid: String, page: FeedPage, showNotice: Boolean) {
         val previousIds = _state.value.posts.mapTo(HashSet()) { it.id }
         val muted = container.mutedUsersStore.mutedUids.value
+        val keywords = container.mutedKeywordsStore.keywords.value
         val sorted = withContext(Dispatchers.Default) {
-            sortChronologically(page.posts).filterNot { it.user.id in muted }
+            sortChronologically(page.posts).filterNot { isMutedPost(it, muted, keywords) }
         }
         val notice = if (showNotice) {
             if (previousIds.isNotEmpty()) {
@@ -369,8 +411,9 @@ class FeedViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun appendPage(page: FeedPage, requestedCursor: String) {
         val existing = _state.value.posts
         val muted = container.mutedUsersStore.mutedUids.value
+        val keywords = container.mutedKeywordsStore.keywords.value
         val merged = withContext(Dispatchers.Default) {
-            sortChronologically(existing + page.posts).filterNot { it.user.id in muted }
+            sortChronologically(existing + page.posts).filterNot { isMutedPost(it, muted, keywords) }
         }
         val nextCursor = page.nextCursor
         val noProgress = nextCursor.isNullOrBlank() ||

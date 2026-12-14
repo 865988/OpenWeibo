@@ -15,10 +15,13 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
+import com.openweibo.app.data.FontSizeScale
 import com.openweibo.app.data.ThemePreset
 
 @Immutable
@@ -375,9 +378,15 @@ fun monoStyle(
 fun OpenWeiboTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     themePreset: ThemePreset = ThemePreset.Dynamic,
+    fontSizeScale: FontSizeScale = FontSizeScale.Standard,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    val baseDensity = LocalDensity.current
+    val scaledDensity = Density(
+        density = baseDensity.density,
+        fontScale = baseDensity.fontScale * fontSizeScale.scale
+    )
     val morandi = MorandiPresets.specs[themePreset]
     val scheme = if (morandi != null) {
         morandi.toColorScheme(darkTheme)
@@ -388,7 +397,10 @@ fun OpenWeiboTheme(
     }
     val palette = scheme.toAppPalette(darkTheme)
 
-    CompositionLocalProvider(LocalPalette provides palette) {
+    CompositionLocalProvider(
+        LocalPalette provides palette,
+        LocalDensity provides scaledDensity
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             typography = AppTypography,

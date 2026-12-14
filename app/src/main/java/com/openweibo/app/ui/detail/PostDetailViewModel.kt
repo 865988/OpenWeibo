@@ -77,15 +77,21 @@ data class DetailUiState(
 
 class PostDetailViewModel(
     private val container: AppContainer,
-    private val statusId: String
+    private val statusId: String,
+    initialLiked: Boolean = false,
+    private val initialLikesCount: Int = 0
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(DetailUiState())
+    private val _state = MutableStateFlow(DetailUiState(postLiked = initialLiked))
     val state: StateFlow<DetailUiState> = _state.asStateFlow()
 
     private var commentsJob: Job? = null
     private var repostsJob: Job? = null
     private var likesJob: Job? = null
+
+    fun loadCommentDraft(): String = container.draftStore.loadCommentDraft(statusId)
+    fun saveCommentDraft(text: String) = container.draftStore.saveCommentDraft(statusId, text)
+    fun clearCommentDraft() = container.draftStore.clearCommentDraft(statusId)
 
     fun start(initialTab: DetailTab) {
         _state.value = _state.value.copy(tab = initialTab, authExpired = false)
@@ -127,9 +133,13 @@ class PostDetailViewModel(
         }
         val nextLiked = !_state.value.postLiked
         val nextDelta = if (nextLiked) _state.value.postLikeDelta + 1 else _state.value.postLikeDelta - 1
+        val syncedLikesCount = (initialLikesCount + nextDelta).coerceAtLeast(0)
         _state.value = _state.value.copy(
             postLiked = nextLiked,
             postLikeDelta = nextDelta
+        )
+        container.postChanges.tryEmit(
+            com.openweibo.app.data.PostChange.LikeToggled(statusId, nextLiked, syncedLikesCount)
         )
         viewModelScope.launch {
             try {
@@ -140,17 +150,33 @@ class PostDetailViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: AuthenticationException) {
+                val revertedDelta = if (nextLiked) nextDelta - 1 else nextDelta + 1
                 _state.value = _state.value.copy(
                     postLiked = !nextLiked,
-                    postLikeDelta = if (nextLiked) nextDelta - 1 else nextDelta + 1,
+                    postLikeDelta = revertedDelta,
                     authExpired = true
                 )
+                container.postChanges.tryEmit(
+                    com.openweibo.app.data.PostChange.LikeToggled(
+                        statusId,
+                        !nextLiked,
+                        (initialLikesCount + revertedDelta).coerceAtLeast(0)
+                    )
+                )
             } catch (error: Exception) {
+                val revertedDelta = if (nextLiked) nextDelta - 1 else nextDelta + 1
                 _state.value = _state.value.copy(
                     postLiked = !nextLiked,
-                    postLikeDelta = if (nextLiked) nextDelta - 1 else nextDelta + 1,
+                    postLikeDelta = revertedDelta,
                     feedback = errorMessage(error, if (nextLiked) "点赞失败" else "取消点赞失败"),
                     feedbackIsError = true
+                )
+                container.postChanges.tryEmit(
+                    com.openweibo.app.data.PostChange.LikeToggled(
+                        statusId,
+                        !nextLiked,
+                        (initialLikesCount + revertedDelta).coerceAtLeast(0)
+                    )
                 )
             }
         }
@@ -728,11 +754,16 @@ class PostDetailViewModel(
     }
 
     companion object {
-        fun factory(container: AppContainer, statusId: String): ViewModelProvider.Factory =
+        fun factory(
+            container: AppContainer,
+            statusId: String,
+            initialLiked: Boolean = false,
+            initialLikesCount: Int = 0
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return PostDetailViewModel(container, statusId) as T
+                    return PostDetailViewModel(container, statusId, initialLiked, initialLikesCount) as T
                 }
             }
     }

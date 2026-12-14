@@ -41,8 +41,12 @@ data class WeiboImage(
     val width: Int = 0,
     val height: Int = 0,
     val pid: String = "",
-    val isGif: Boolean = false
+    val isGif: Boolean = false,
+    val livePhotoUrl: String = ""
 ) {
+    val isLivePhoto: Boolean
+        get() = livePhotoUrl.isNotBlank()
+
     val aspectRatio: Float
         get() {
             if (width <= 0 || height <= 0) return 4f / 3f
@@ -113,7 +117,9 @@ data class Retweet(
     val commentsCount: Int = 0,
     val likesCount: Int = 0,
     val isLongText: Boolean = false,
-    val webUrl: String = ""
+    val webUrl: String = "",
+    val liked: Boolean = false,
+    val favorited: Boolean = false
 ) {
     fun asPost(): WeiboPost = WeiboPost(
         id = id,
@@ -132,7 +138,9 @@ data class Retweet(
         video = video,
         webUrl = webUrl.ifBlank {
             "https://m.weibo.cn/detail/${bid.ifBlank { id }}"
-        }
+        },
+        liked = liked,
+        favorited = favorited
     )
 }
 
@@ -152,7 +160,9 @@ data class WeiboPost(
     val likesCount: Int,
     val isLongText: Boolean,
     val video: VideoPreview?,
-    val webUrl: String
+    val webUrl: String,
+    val liked: Boolean = false,
+    val favorited: Boolean = false
 ) {
     val allImages: List<WeiboImage>
         get() = (images + retweet?.images.orEmpty()).distinctBy { it.originalUrl }
@@ -162,12 +172,14 @@ data class WeiboPost(
 }
 
 /**
- * Local notifications emitted after an own post is edited or deleted so every
- * open timeline, profile and search list can update without a full refresh.
+ * Local notifications emitted after a post is edited, deleted, liked, or favorited so every
+ * open timeline, profile, favorites and search list can update without a full refresh.
  */
 sealed interface PostChange {
     data class Deleted(val id: String) : PostChange
     data class Edited(val post: WeiboPost) : PostChange
+    data class LikeToggled(val postId: String, val liked: Boolean, val likesCount: Int) : PostChange
+    data class FavoriteToggled(val postId: String, val favorited: Boolean) : PostChange
 }
 
 data class FeedPage(

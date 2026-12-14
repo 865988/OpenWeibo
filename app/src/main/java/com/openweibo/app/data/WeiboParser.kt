@@ -239,7 +239,9 @@ object WeiboParser {
             likesCount = raw.int("attitudes_count", "likes_count", "like_counts"),
             isLongText = raw.boolean("isLongText", "is_long_text"),
             video = video,
-            webUrl = webUrl
+            webUrl = webUrl,
+            liked = raw.int("attitudes_status") == 1 || raw.boolean("attitudes_status", "liked"),
+            favorited = raw.boolean("favorited")
         )
     }
 
@@ -415,6 +417,55 @@ object WeiboParser {
         )
     }
 
+    fun parseSingleStatus(root: JsonElement): WeiboPost? {
+        val obj = root as? JsonObject ?: return null
+        val data = obj["data"].asObjectOrNull() ?: obj
+        val status = data["status"].asObjectOrNull() ?: data["mblog"].asObjectOrNull() ?: data
+        return parsePost(status)
+    }
+
+    fun parseFavoritesPage(root: JsonElement, page: Int): FeedPage {
+        val obj = root as? JsonObject ?: return FeedPage(emptyList(), null, false)
+        val data = obj["data"].asObjectOrNull()
+        val posts = mutableListOf<WeiboPost>()
+
+        val favoritesArray = data?.get("favorites").asArrayOrNull()
+            ?: obj["favorites"].asArrayOrNull()
+        if (favoritesArray != null) {
+            favoritesArray.forEach { el ->
+                val item = el.asObjectOrNull() ?: return@forEach
+                val status = item["status"].asObjectOrNull() ?: item
+                parsePost(status)?.let { posts += it.copy(favorited = true) }
+            }
+        }
+        if (posts.isEmpty()) {
+            val listArray = data?.get("list").asArrayOrNull()
+                ?: data?.get("statuses").asArrayOrNull()
+                ?: obj["statuses"].asArrayOrNull()
+            listArray?.forEach { el ->
+                val item = el.asObjectOrNull() ?: return@forEach
+                val status = item["status"].asObjectOrNull() ?: item
+                parsePost(status)?.let { posts += it.copy(favorited = true) }
+            }
+        }
+        if (posts.isEmpty()) {
+            val cardPosts = mutableListOf<WeiboPost>()
+            collectCards(data?.get("cards") ?: obj["cards"], cardPosts)
+            posts += cardPosts.map { it.copy(favorited = true) }
+        }
+
+        val deduped = posts.distinctBy { it.id }
+        val total = data?.int("total_number")?.takeIf { it > 0 }
+            ?: data?.int("total")?.takeIf { it > 0 }
+            ?: obj.int("total_number")
+        val hasMore = deduped.isNotEmpty() && (if (total > 0) page * 20 < total else deduped.size >= 10)
+        return FeedPage(
+            posts = deduped,
+            nextCursor = if (hasMore) (page + 1).toString() else null,
+            hasMore = hasMore
+        )
+    }
+
     fun parseUserPage(root: JsonElement, page: Int): UserPage {
         val data = (root as? JsonObject)?.get("data").asObjectOrNull()
             ?: return UserPage(emptyList(), 0, page + 1, false)
@@ -542,13 +593,18 @@ object WeiboParser {
                         rawThumb
                     }
                     val geo = large?.get("geo").asObjectOrNull() ?: pic["geo"].asObjectOrNull()
+                    val livePhotoUrl = normalizeUrl(
+                        pic.string("videoSrc", "video", "live_photo")
+                            .ifBlank { large?.string("videoSrc", "video").orEmpty() }
+                    )
                     result += WeiboImage(
                         thumbnailUrl = thumb.ifBlank { original },
                         originalUrl = original,
                         width = geo?.int("width") ?: 0,
                         height = geo?.int("height") ?: 0,
                         pid = pid,
-                        isGif = isGif || isGifUrl(original)
+                        isGif = isGif || isGifUrl(original),
+                        livePhotoUrl = livePhotoUrl
                     )
                 }
             }
@@ -605,13 +661,18 @@ object WeiboParser {
                     val geo = largest?.get("geo").asObjectOrNull()
                         ?: large?.get("geo").asObjectOrNull()
                         ?: info["geo"].asObjectOrNull()
+                    val livePhotoUrl = normalizeUrl(
+                        info.string("video", "videoSrc", "live_photo")
+                            .ifBlank { largest?.string("video", "videoSrc").orEmpty() }
+                    )
                     result += WeiboImage(
                         thumbnailUrl = thumbUrl.ifBlank { originalUrl },
                         originalUrl = originalUrl,
                         width = geo?.int("width") ?: 0,
                         height = geo?.int("height") ?: 0,
                         pid = key,
-                        isGif = isGif || isGifUrl(originalUrl)
+                        isGif = isGif || isGifUrl(originalUrl),
+                        livePhotoUrl = livePhotoUrl
                     )
                 }
             }

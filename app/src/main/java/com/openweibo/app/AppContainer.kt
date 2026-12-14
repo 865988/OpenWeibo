@@ -49,6 +49,8 @@ class AppContainer(context: Context) {
     val updateChecker = UpdateChecker(appContext)
     val feedCacheStore = FeedCacheStore(appContext)
     val mutedUsersStore = MutedUsersStore(appContext)
+    val mutedKeywordsStore = com.openweibo.app.data.MutedKeywordsStore(appContext)
+    val draftStore = com.openweibo.app.data.DraftStore(appContext)
     val searchHistoryStore = com.openweibo.app.data.SearchHistoryStore(appContext)
     val historyStore = com.openweibo.app.data.HistoryStore(appContext)
     val refreshSoundPlayer = com.openweibo.app.data.RefreshSoundPlayer(appContext)

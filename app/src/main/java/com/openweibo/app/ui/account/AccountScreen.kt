@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.openweibo.app.data.FontSizeScale
 import com.openweibo.app.data.RefreshSoundStyle
 import com.openweibo.app.data.Session
 import com.openweibo.app.data.ThemeMode
@@ -67,12 +68,18 @@ fun AccountScreen(
     themeMode: ThemeMode,
     themePreset: ThemePreset = ThemePreset.Dynamic,
     onThemePresetChange: (ThemePreset) -> Unit = {},
+    fontSizeScale: FontSizeScale = FontSizeScale.Standard,
+    onFontSizeScaleChange: (FontSizeScale) -> Unit = {},
     currentVersion: String,
     latestVersion: String? = null,
     checkingUpdate: Boolean,
     onCheckUpdate: () -> Unit,
     mutedCount: Int = 0,
     onClearMuted: () -> Unit = {},
+    mutedKeywords: List<String> = emptyList(),
+    onAddMutedKeyword: (String) -> Unit = {},
+    onRemoveMutedKeyword: (String) -> Unit = {},
+    onClearMutedKeywords: () -> Unit = {},
     cacheSizeLabel: String = "",
     onClearCache: () -> Unit = {},
     refreshSoundEnabled: Boolean = true,
@@ -81,6 +88,7 @@ fun AccountScreen(
     onRefreshSoundStyleChange: (RefreshSoundStyle) -> Unit = {},
     onThemeModeChange: (ThemeMode) -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenFavorites: () -> Unit = {},
     onOpenFollowers: () -> Unit,
     onOpenFollowing: () -> Unit,
     onLogout: () -> Unit,
@@ -88,6 +96,7 @@ fun AccountScreen(
 ) {
     val colors = AppTheme.colors
     var confirmLogout by remember { mutableStateOf(false) }
+    var showKeywordsDialog by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -178,6 +187,27 @@ fun AccountScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                    Hairline()
+                    SettingRow(
+                        title = "阅读字号",
+                        subtitle = "调节微博正文、评论与个人主页的全局阅读字号",
+                        trailing = { ValueTag(fontSizeScale.label) }
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 15.dp, end = 15.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FontSizeScale.entries.forEach { scale ->
+                            ThemeModeOption(
+                                label = scale.label,
+                                selected = fontSizeScale == scale,
+                                onClick = { onFontSizeScaleChange(scale) },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                     Hairline()
@@ -326,6 +356,44 @@ fun AccountScreen(
                             }
                         }
                     )
+                    Hairline()
+                    SettingRow(
+                        title = "我的收藏",
+                        subtitle = "查看你收藏过的微博，支持分页浏览与取消收藏",
+                        onClick = onOpenFavorites,
+                        trailing = {
+                            Icon(
+                                Icons.Outlined.ChevronRight,
+                                contentDescription = null,
+                                tint = colors.textFaint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
+                    Hairline()
+                    SettingRow(
+                        title = "关键词屏蔽",
+                        subtitle = if (mutedKeywords.isEmpty()) {
+                            "添加不想看到的关键词或话题，自动从信息流隐藏"
+                        } else {
+                            "已屏蔽 ${mutedKeywords.size} 个关键词/话题，点击管理"
+                        },
+                        onClick = { showKeywordsDialog = true },
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (mutedKeywords.isNotEmpty()) {
+                                    ValueTag("${mutedKeywords.size}")
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                Icon(
+                                    Icons.Outlined.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.textFaint,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    )
                     if (mutedCount > 0) {
                         Hairline()
                         SettingRow(
@@ -434,6 +502,16 @@ fun AccountScreen(
                 confirmLogout = false
                 onLogout()
             }
+        )
+    }
+
+    if (showKeywordsDialog) {
+        MutedKeywordsDialog(
+            keywords = mutedKeywords,
+            onAdd = onAddMutedKeyword,
+            onRemove = onRemoveMutedKeyword,
+            onClearAll = onClearMutedKeywords,
+            onDismiss = { showKeywordsDialog = false }
         )
     }
 }
@@ -766,3 +844,167 @@ private fun LogoutDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
         }
     }
 }
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun MutedKeywordsDialog(
+    keywords: List<String>,
+    onAdd: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = AppTheme.colors
+    var input by remember { mutableStateOf("") }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BackHandler(onBack = onDismiss)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.scrim)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+                .padding(20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 400.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(18.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {}
+                    .padding(20.dp)
+            ) {
+                Text(
+                    text = "关键词与话题屏蔽",
+                    color = colors.text,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "包含这些关键词的微博（含转发内容和作者名）将自动从首页信息流中隐藏。",
+                    color = colors.textFaint,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        placeholder = {
+                            Text(
+                                text = "输入关键词或 #话题#",
+                                fontSize = 13.sp,
+                                color = colors.textFaint
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.accent)
+                            .clickable {
+                                val trimmed = input.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    onAdd(trimmed)
+                                    input = ""
+                                }
+                            }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "添加",
+                            color = colors.onAccent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                if (keywords.isEmpty()) {
+                    Text(
+                        text = "暂未添加屏蔽词",
+                        color = colors.textFaint,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                } else {
+                    androidx.compose.foundation.layout.FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        keywords.forEach { kw ->
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(colors.surfaceAlt)
+                                    .border(0.5.dp, colors.border, RoundedCornerShape(16.dp))
+                                    .clickable { onRemove(kw) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = kw,
+                                    color = colors.text,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "×",
+                                    color = colors.textFaint,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    if (keywords.isNotEmpty()) {
+                        OutlineButton(
+                            label = "全部清空",
+                            onClick = onClearAll,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    OutlineButton(
+                        label = "完成",
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+

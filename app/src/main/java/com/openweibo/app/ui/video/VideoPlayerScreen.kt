@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.CircularProgressIndicator
@@ -146,6 +147,7 @@ fun VideoPlayerScreen(
     onClose: () -> Unit,
     downloading: Boolean = false,
     downloadProgress: Float = -1f,
+    inPipMode: Boolean = false,
     onDownload: (VideoStream) -> Unit = {},
     onSnackbar: (String) -> Unit = {}
 ) {
@@ -228,9 +230,22 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Always restore orientation, system bars, and default brightness when leaving the player.
-    DisposableEffect(activity) {
+    // Always restore orientation, system bars, default brightness, and PiP hook when leaving the player.
+    DisposableEffect(activity, video) {
+        val mainActivity = activity as? com.openweibo.app.MainActivity
+        mainActivity?.pipAspectProvider = {
+            if (exoPlayer.isPlaying) {
+                val w = if (video.width > 0) video.width else 16
+                val h = if (video.height > 0) video.height else 9
+                w to h
+            } else {
+                null
+            }
+        }
         onDispose {
+            if (mainActivity?.pipAspectProvider != null) {
+                mainActivity.pipAspectProvider = null
+            }
             val act = activity ?: return@onDispose
             act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             val controller = WindowCompat.getInsetsController(act.window, act.window.decorView)
@@ -732,7 +747,7 @@ fun VideoPlayerScreen(
 
         // Top floating chrome
         AnimatedVisibility(
-            visible = controlsVisible && !longPressBoost,
+            visible = controlsVisible && !longPressBoost && !inPipMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -786,6 +801,23 @@ fun VideoPlayerScreen(
                     )
                 }
                 IconAction(
+                    icon = Icons.Outlined.PictureInPictureAlt,
+                    contentDescription = "画中画播放",
+                    onClick = {
+                        interactionTick += 1
+                        val mainAct = activity as? com.openweibo.app.MainActivity
+                        val entered = mainAct?.enterPipMode(
+                            width = if (video.width > 0) video.width else 16,
+                            height = if (video.height > 0) video.height else 9
+                        ) ?: false
+                        if (!entered) {
+                            onSnackbar("当前设备暂不支持画中画模式")
+                        }
+                    },
+                    tint = Color.White.copy(alpha = 0.9f),
+                    iconSize = 19.dp
+                )
+                IconAction(
                     icon = Icons.Outlined.Download,
                     contentDescription = if (downloading) "正在下载视频" else "下载视频",
                     onClick = {
@@ -822,7 +854,7 @@ fun VideoPlayerScreen(
 
         // Bottom floating chrome
         AnimatedVisibility(
-            visible = controlsVisible && !longPressBoost,
+            visible = controlsVisible && !longPressBoost && !inPipMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
