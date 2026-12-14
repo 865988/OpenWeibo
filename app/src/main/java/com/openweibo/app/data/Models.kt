@@ -250,6 +250,18 @@ data class RepostPage(
     val hasMore: Boolean
 )
 
+data class WeiboLike(
+    val id: String,
+    val user: WeiboUser,
+    val createdAtMillis: Long = 0L
+)
+
+data class LikePage(
+    val likes: List<WeiboLike>,
+    val total: Int,
+    val hasMore: Boolean
+)
+
 data class UserPage(
     val users: List<WeiboUser>,
     val total: Int,

@@ -79,4 +79,48 @@ class WeiboParserCommentTest {
         assertEquals("钻粉3", badges[0].name)
         assertEquals("金粉4", badges[1].name)
     }
+
+    @Test
+    fun parseLikePage_parsesAttitudesShowResponse() {
+        val raw = """
+            {
+              "ok": 1,
+              "data": {
+                "data": [
+                  {
+                    "id": 5001,
+                    "created_at": "Tue Dec 02 10:00:00 +0800 2026",
+                    "user": {
+                      "id": 10086,
+                      "screen_name": "点赞用户A",
+                      "description": "简介内容",
+                      "profile_image_url": "https://tvax1.sinaimg.cn/a.jpg",
+                      "verified": true
+                    }
+                  },
+                  {
+                    "id": 5002,
+                    "created_at": "Tue Dec 02 10:05:00 +0800 2026",
+                    "user": {
+                      "id": 10086,
+                      "screen_name": "点赞用户A",
+                      "profile_image_url": "https://tvax1.sinaimg.cn/a.jpg"
+                    }
+                  }
+                ],
+                "total_number": 192,
+                "max": 20
+              }
+            }
+        """.trimIndent()
+
+        val page = WeiboParser.parseLikePage(Json.parseToJsonElement(raw), page = 1)
+        assertEquals(1, page.likes.size)
+        assertEquals("10086", page.likes.first().user.id)
+        assertEquals("点赞用户A", page.likes.first().user.screenName)
+        assertEquals("简介内容", page.likes.first().user.description)
+        assertTrue(page.likes.first().user.verified)
+        assertEquals(192, page.total)
+        assertTrue(page.hasMore)
+    }
 }

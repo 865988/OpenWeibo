@@ -164,6 +164,7 @@ fun ShareMentionPickerDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        com.openweibo.app.ui.components.SyncDialogSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxSize()

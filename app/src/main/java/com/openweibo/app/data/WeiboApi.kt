@@ -384,6 +384,34 @@ class WeiboApi(
         throw lastError ?: WeiboApiException(-1, "转发列表加载失败，请重试")
     }
 
+    suspend fun fetchLikes(
+        session: Session,
+        statusId: String,
+        page: Int
+    ): LikePage = withContext(Dispatchers.IO) {
+        val endpoints = listOf(
+            "https://m.weibo.cn/api/attitudes/show",
+            "https://m.weibo.cn/attitudes/show"
+        )
+        var lastError: Exception? = null
+        for (endpoint in endpoints) {
+            try {
+                val url = endpoint.toHttpUrl().newBuilder()
+                    .addQueryParameter("id", statusId)
+                    .addQueryParameter("page", page.toString())
+                    .build()
+                    .toString()
+                val root = executeMobileJson(url, session.cookies)
+                return@withContext WeiboParser.parseLikePage(root, page)
+            } catch (error: AuthenticationException) {
+                throw error
+            } catch (error: Exception) {
+                lastError = error
+            }
+        }
+        throw lastError ?: WeiboApiException(-1, "点赞列表加载失败，请重试")
+    }
+
     suspend fun fetchFollowers(
         session: Session,
         uid: String,

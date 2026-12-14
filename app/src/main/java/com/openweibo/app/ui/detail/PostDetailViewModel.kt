@@ -8,6 +8,7 @@ import com.openweibo.app.data.AuthenticationException
 import com.openweibo.app.data.CommentCursor
 import com.openweibo.app.data.WeiboApiException
 import com.openweibo.app.data.WeiboComment
+import com.openweibo.app.data.WeiboLike
 import com.openweibo.app.data.WeiboRepost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -17,7 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.IOException
 
-enum class DetailTab { Comments, Reposts }
+enum class DetailTab { Comments, Reposts, Likes }
 
 data class CommentListState(
     val items: List<WeiboComment> = emptyList(),
@@ -45,10 +46,24 @@ data class RepostListState(
     val started: Boolean = false
 )
 
+data class LikeListState(
+    val items: List<WeiboLike> = emptyList(),
+    val loading: Boolean = false,
+    val refreshing: Boolean = false,
+    val loadingMore: Boolean = false,
+    val error: String? = null,
+    val loadMoreError: String? = null,
+    val total: Int = 0,
+    val nextPage: Int = 1,
+    val endReached: Boolean = false,
+    val started: Boolean = false
+)
+
 data class DetailUiState(
     val tab: DetailTab = DetailTab.Comments,
     val comments: CommentListState = CommentListState(),
     val reposts: RepostListState = RepostListState(),
+    val likes: LikeListState = LikeListState(),
     val postingComment: Boolean = false,
     val postingRepost: Boolean = false,
     val postLiked: Boolean = false,
@@ -70,12 +85,14 @@ class PostDetailViewModel(
 
     private var commentsJob: Job? = null
     private var repostsJob: Job? = null
+    private var likesJob: Job? = null
 
     fun start(initialTab: DetailTab) {
         _state.value = _state.value.copy(tab = initialTab, authExpired = false)
         when (initialTab) {
             DetailTab.Comments -> loadComments(refresh = true)
             DetailTab.Reposts -> loadReposts(refresh = true)
+            DetailTab.Likes -> loadLikes(refresh = true)
         }
     }
 
@@ -89,6 +106,10 @@ class PostDetailViewModel(
 
             DetailTab.Reposts -> if (!_state.value.reposts.started) {
                 loadReposts(refresh = false)
+            }
+
+            DetailTab.Likes -> if (!_state.value.likes.started) {
+                loadLikes(refresh = false)
             }
         }
     }
@@ -113,6 +134,9 @@ class PostDetailViewModel(
         viewModelScope.launch {
             try {
                 container.api.setPostLike(session, statusId, like = nextLiked)
+                if (_state.value.tab == DetailTab.Likes || _state.value.likes.started) {
+                    loadLikes(refresh = true)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: AuthenticationException) {
@@ -247,6 +271,7 @@ class PostDetailViewModel(
         when (_state.value.tab) {
             DetailTab.Comments -> loadComments(refresh = true, showPullRefresh = fromPull)
             DetailTab.Reposts -> loadReposts(refresh = true, showPullRefresh = fromPull)
+            DetailTab.Likes -> loadLikes(refresh = true, showPullRefresh = fromPull)
         }
     }
 
@@ -254,6 +279,7 @@ class PostDetailViewModel(
         when (_state.value.tab) {
             DetailTab.Comments -> loadMoreComments()
             DetailTab.Reposts -> loadMoreReposts()
+            DetailTab.Likes -> loadMoreLikes()
         }
     }
 
@@ -582,6 +608,110 @@ class PostDetailViewModel(
                     reposts = _state.value.reposts.copy(
                         loadingMore = false,
                         loadMoreError = if (auth) null else errorMessage(error, "加载更多转发失败")
+                    ),
+                    authExpired = auth
+                )
+            }
+        }
+    }
+
+    private fun loadLikes(refresh: Boolean, showPullRefresh: Boolean = false) {
+        if (likesJob?.isActive == true) return
+        val session = container.sessionManager.current ?: run {
+            _state.value = _state.value.copy(authExpired = true)
+            return
+        }
+        val current = _state.value.likes
+        val page = if (refresh) 1 else current.nextPage.coerceAtLeast(1)
+        _state.value = _state.value.copy(
+            likes = current.copy(
+                loading = true,
+                refreshing = showPullRefresh,
+                loadingMore = false,
+                error = null,
+                loadMoreError = null
+            ),
+            authExpired = false
+        )
+        likesJob = viewModelScope.launch {
+            try {
+                val result = container.api.fetchLikes(session, statusId, page)
+                val latest = _state.value.likes
+                val items = if (page == 1) {
+                    result.likes.distinctBy { it.user.id.ifBlank { it.id } }
+                } else {
+                    (latest.items + result.likes).distinctBy { it.user.id.ifBlank { it.id } }
+                }
+                _state.value = _state.value.copy(
+                    likes = latest.copy(
+                        items = items,
+                        loading = false,
+                        refreshing = false,
+                        loadingMore = false,
+                        error = null,
+                        loadMoreError = null,
+                        total = if (result.total > 0) result.total else latest.total,
+                        nextPage = page + 1,
+                        endReached = !result.hasMore || result.likes.isEmpty(),
+                        started = true
+                    )
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val auth = error is AuthenticationException
+                val latest = _state.value.likes
+                _state.value = _state.value.copy(
+                    likes = latest.copy(
+                        loading = false,
+                        refreshing = false,
+                        loadingMore = false,
+                        error = if (auth) null else errorMessage(error, "点赞列表加载失败，请重试"),
+                        started = true
+                    ),
+                    authExpired = auth
+                )
+            }
+        }
+    }
+
+    private fun loadMoreLikes() {
+        if (likesJob?.isActive == true) return
+        val current = _state.value.likes
+        if (current.loading || current.loadingMore || current.endReached) return
+        val session = container.sessionManager.current ?: run {
+            _state.value = _state.value.copy(authExpired = true)
+            return
+        }
+        val page = current.nextPage
+        _state.value = _state.value.copy(
+            likes = current.copy(loadingMore = true, loadMoreError = null)
+        )
+        likesJob = viewModelScope.launch {
+            try {
+                val result = container.api.fetchLikes(session, statusId, page)
+                val latest = _state.value.likes
+                val items = (latest.items + result.likes).distinctBy { it.user.id.ifBlank { it.id } }
+                val added = items.size - latest.items.size
+                _state.value = _state.value.copy(
+                    likes = latest.copy(
+                        items = items,
+                        loadingMore = false,
+                        loadMoreError = null,
+                        total = if (result.total > 0) result.total else latest.total,
+                        nextPage = page + 1,
+                        endReached = !result.hasMore || result.likes.isEmpty() || added == 0,
+                        started = true
+                    )
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val auth = error is AuthenticationException
+                _state.value = _state.value.copy(
+                    likes = _state.value.likes.copy(
+                        loadingMore = false,
+                        loadMoreError = if (auth) null else errorMessage(error, "加载更多点赞失败")
                     ),
                     authExpired = auth
                 )

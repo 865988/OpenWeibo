@@ -383,6 +383,38 @@ object WeiboParser {
         )
     }
 
+    fun parseLikePage(root: JsonElement, page: Int = 1): LikePage {
+        val data = (root as? JsonObject)?.get("data").asObjectOrNull()
+            ?: return LikePage(emptyList(), 0, false)
+        val rawLikes = data["data"].asArrayOrNull()
+            ?: data["attitudes"].asArrayOrNull()
+            ?: data["list"].asArrayOrNull().orEmpty()
+        val likes = rawLikes
+            .mapNotNull { element -> element.asObjectOrNull()?.let(::parseLike) }
+            .distinctBy { it.user.id.ifBlank { it.id } }
+        val total = data.int("total_number").takeIf { it > 0 } ?: data.int("total")
+        val maxPage = data.int("max")
+        val hasMore = likes.isNotEmpty() && if (maxPage > 0) page < maxPage else likes.size >= 10
+        return LikePage(
+            likes = likes,
+            total = total,
+            hasMore = hasMore
+        )
+    }
+
+    private fun parseLike(raw: JsonObject): WeiboLike? {
+        val userObject = raw["user"].asObjectOrNull()
+            ?: raw.takeIf { it.containsKey("screen_name") }
+        val user = parseUser(userObject) ?: return null
+        val id = raw.string("idstr", "id").ifBlank { user.id }
+        if (id.isBlank()) return null
+        return WeiboLike(
+            id = id,
+            user = user,
+            createdAtMillis = weiboCreatedAt(raw)
+        )
+    }
+
     fun parseUserPage(root: JsonElement, page: Int): UserPage {
         val data = (root as? JsonObject)?.get("data").asObjectOrNull()
             ?: return UserPage(emptyList(), 0, page + 1, false)

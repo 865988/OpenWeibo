@@ -79,6 +79,7 @@ import com.openweibo.app.data.TimeUtils
 import com.openweibo.app.data.VideoPreview
 import com.openweibo.app.data.WeiboComment
 import com.openweibo.app.data.WeiboImage
+import com.openweibo.app.data.WeiboLike
 import com.openweibo.app.data.WeiboPost
 import com.openweibo.app.data.WeiboRepost
 import com.openweibo.app.data.WeiboUser
@@ -195,6 +196,7 @@ fun PostDetailScreen(
     val activeCount = when (state.tab) {
         DetailTab.Comments -> state.comments.items.size
         DetailTab.Reposts -> state.reposts.items.size
+        DetailTab.Likes -> state.likes.items.size
     }
     LaunchedEffect(listState, state.tab, activeCount) {
         snapshotFlow {
@@ -215,6 +217,11 @@ fun PostDetailScreen(
                         !state.reposts.loadingMore &&
                         !state.reposts.endReached &&
                         state.reposts.loadMoreError == null
+
+                    DetailTab.Likes -> !state.likes.loading &&
+                        !state.likes.loadingMore &&
+                        !state.likes.endReached &&
+                        state.likes.loadMoreError == null
                 }
                 if (canLoad && activeCount > 0) viewModel.loadMore()
             }
@@ -236,16 +243,14 @@ fun PostDetailScreen(
     val currentTab by rememberUpdatedState(state.tab)
     val swipeModifier = Modifier.pointerInput(Unit) {
         var accumulated = 0f
+        val tabOrder = listOf(DetailTab.Reposts, DetailTab.Comments, DetailTab.Likes)
         detectHorizontalDragGestures(
             onDragStart = { accumulated = 0f },
             onDragEnd = {
                 if (kotlin.math.abs(accumulated) > HORIZONTAL_SWIPE_THRESHOLD_PX) {
-                    val next = if (currentTab == DetailTab.Comments) {
-                        DetailTab.Reposts
-                    } else {
-                        DetailTab.Comments
-                    }
-                    selectTab(next)
+                    val idx = tabOrder.indexOf(currentTab)
+                    val targetIdx = if (accumulated < 0f) idx + 1 else idx - 1
+                    tabOrder.getOrNull(targetIdx)?.let(::selectTab)
                 }
             },
             onHorizontalDrag = { _, dragAmount ->
@@ -256,7 +261,8 @@ fun PostDetailScreen(
 
     val commentCount = if (state.comments.total > 0) state.comments.total else post.commentsCount
     val repostCount = if (state.reposts.total > 0) state.reposts.total else post.repostsCount
-    val likeCount = (post.likesCount + state.postLikeDelta).coerceAtLeast(0)
+    val likeBaseCount = if (state.likes.total > 0) state.likes.total else post.likesCount
+    val likeCount = (likeBaseCount + state.postLikeDelta).coerceAtLeast(0)
 
     Box(modifier = Modifier.fillMaxSize().background(colors.surface)) {
         Column(
@@ -277,6 +283,7 @@ fun PostDetailScreen(
             val isRefreshing = when (state.tab) {
                 DetailTab.Comments -> state.comments.refreshing
                 DetailTab.Reposts -> state.reposts.refreshing
+                DetailTab.Likes -> state.likes.refreshing
             }
             com.openweibo.app.ui.components.PlayRefreshSoundOnComplete(isRefreshing = isRefreshing)
 
@@ -331,8 +338,7 @@ fun PostDetailScreen(
                             repostCount = repostCount,
                             commentCount = commentCount,
                             likeCount = likeCount,
-                            onSelect = ::selectTab,
-                            onTapLikes = { viewModel.togglePostLike() }
+                            onSelect = ::selectTab
                         )
                         Hairline(color = colors.borderSoft)
                     }
@@ -398,6 +404,13 @@ fun PostDetailScreen(
 
                     DetailTab.Reposts -> repostItems(
                         state = state.reposts,
+                        onOpenUser = onOpenUser,
+                        onRetry = { viewModel.refresh(fromPull = false) },
+                        onLoadMore = { viewModel.loadMore() }
+                    )
+
+                    DetailTab.Likes -> likeItems(
+                        state = state.likes,
                         onOpenUser = onOpenUser,
                         onRetry = { viewModel.refresh(fromPull = false) },
                         onLoadMore = { viewModel.loadMore() }
@@ -601,8 +614,7 @@ private fun ShareDetailTabs(
     repostCount: Int,
     commentCount: Int,
     likeCount: Int,
-    onSelect: (DetailTab) -> Unit,
-    onTapLikes: () -> Unit
+    onSelect: (DetailTab) -> Unit
 ) {
     val colors = AppTheme.colors
     Row(
@@ -626,8 +638,8 @@ private fun ShareDetailTabs(
         Spacer(Modifier.width(12.dp))
         ShareTabItem(
             label = "赞 (${TimeUtils.formatCount(likeCount)})",
-            active = false,
-            onClick = onTapLikes
+            active = selected == DetailTab.Likes,
+            onClick = { onSelect(DetailTab.Likes) }
         )
     }
 }
@@ -939,6 +951,100 @@ private fun LazyListScope.repostItems(
     }
 }
 
+private fun LazyListScope.likeItems(
+    state: LikeListState,
+    onOpenUser: (WeiboUser) -> Unit,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit
+) {
+    when {
+        state.loading && !state.refreshing && state.items.isEmpty() -> {
+            item(key = "likes-loading", contentType = "state") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillParentMaxHeight(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    LoadingPanel("正在加载点赞")
+                }
+            }
+        }
+
+        state.error != null && state.items.isEmpty() -> {
+            item(key = "likes-error", contentType = "state") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillParentMaxHeight()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    EmptyState(
+                        icon = Icons.Outlined.CloudOff,
+                        title = "点赞列表暂时不可用",
+                        body = state.error.orEmpty(),
+                        actionLabel = "重试",
+                        onAction = onRetry
+                    )
+                }
+            }
+        }
+
+        state.items.isEmpty() -> {
+            item(key = "likes-empty", contentType = "state") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillParentMaxHeight()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    EmptyState(
+                        icon = Icons.Outlined.FavoriteBorder,
+                        title = "还没有人点赞",
+                        body = "成为第一个赞这条微博的人。"
+                    )
+                }
+            }
+        }
+
+        else -> {
+            items(
+                items = state.items,
+                key = { "like-${it.user.id.ifBlank { it.id }}" },
+                contentType = { "like" }
+            ) { like ->
+                LikeRow(like = like, onOpenUser = onOpenUser)
+                Hairline(
+                    modifier = Modifier.padding(start = 62.dp, end = 16.dp),
+                    color = AppTheme.colors.borderSoft
+                )
+            }
+        }
+    }
+
+    if (state.items.isNotEmpty()) {
+        item(key = "likes-footer", contentType = "footer") {
+            Column(
+                modifier = if (state.items.size <= 5) {
+                    Modifier.fillMaxWidth().fillParentMaxHeight(0.72f)
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+            ) {
+                DetailFooter(
+                    loadingMore = state.loadingMore,
+                    loadMoreError = state.loadMoreError,
+                    endReached = state.endReached,
+                    endLabel = "已显示全部点赞",
+                    onLoadMore = onLoadMore
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ShareCommentRow(
     comment: WeiboComment,
@@ -1230,6 +1336,67 @@ private fun RepostRow(repost: WeiboRepost, onOpenUser: (WeiboUser) -> Unit) {
                     fontSize = 11.5.sp
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun LikeRow(like: WeiboLike, onOpenUser: (WeiboUser) -> Unit) {
+    val colors = AppTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenUser(like.user) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Avatar(
+            url = like.user.avatarUrl,
+            name = like.user.screenName,
+            size = 38.dp
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = like.user.screenName,
+                    color = colors.text,
+                    fontSize = 14.5.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (like.user.verified) {
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        Icons.Filled.CheckCircle,
+                        contentDescription = "已认证",
+                        tint = colors.highlight,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+            if (like.user.description.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = like.user.description,
+                    color = colors.textFaint,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (like.createdAtMillis > 0L) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = TimeUtils.relativeTime(like.createdAtMillis),
+                color = colors.textFaint,
+                fontSize = 11.5.sp
+            )
         }
     }
 }

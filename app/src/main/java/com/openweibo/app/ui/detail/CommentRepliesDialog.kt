@@ -60,6 +60,7 @@ import com.openweibo.app.ui.components.Hairline
 import com.openweibo.app.ui.components.IconAction
 import com.openweibo.app.ui.components.MonoLabel
 import com.openweibo.app.ui.components.OutlineButton
+import com.openweibo.app.ui.components.SyncDialogSystemBars
 import com.openweibo.app.ui.components.WeiboRichText
 import com.openweibo.app.ui.theme.AppTheme
 import kotlinx.coroutines.CancellationException
@@ -154,6 +155,7 @@ fun CommentRepliesDialog(
             decorFitsSystemWindows = false
         )
     ) {
+        SyncDialogSystemBars()
         BackHandler(onBack = onDismiss)
         Column(
             modifier = Modifier
