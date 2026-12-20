@@ -162,7 +162,7 @@ fun ProfileScreen(
     val listState = rememberLazyListState()
     var selectedTab by rememberSaveable { mutableStateOf(ProfileTab.Posts) }
     var postFilter by rememberSaveable { mutableStateOf(ProfilePostFilter.All) }
-    var infoExpanded by rememberSaveable { mutableStateOf(true) }
+    var infoExpanded by rememberSaveable { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showFilterMenu by remember { mutableStateOf(false) }
 
@@ -888,14 +888,32 @@ private fun ProfileHeroHeader(
             }
 
             if (hasExpandableDetails) {
+                val metaRows = remember(user.verifiedReason, ipLocation, birthday, location) {
+                    buildList {
+                        if (user.verifiedReason.isNotBlank()) {
+                            add(Icons.Outlined.VerifiedUser to user.verifiedReason)
+                        }
+                        if (ipLocation.isNotBlank()) {
+                            add(Icons.Outlined.Public to "IP属地：$ipLocation")
+                        }
+                        if (birthday.isNotBlank()) {
+                            add(Icons.Outlined.CalendarToday to birthday)
+                        }
+                        if (location.isNotBlank() && location != ipLocation) {
+                            add(Icons.Outlined.LocationOn to location)
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(11.dp))
 
-                // First row of tags (or verified reason) + collapse/expand chevron on the right
-                if (tagList.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top
-                    ) {
+                // Summary row + collapse/expand chevron on the right
+                // Default collapsed state shows upward arrow; expanded state shows downward arrow.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    if (tagList.isNotEmpty()) {
                         val visibleTags = if (infoExpanded) tagList else tagList.take(2)
                         FlowRow(
                             modifier = Modifier.weight(1f),
@@ -906,89 +924,76 @@ private fun ProfileHeroHeader(
                                 ProfileTagChip(text = tag, styleIndex = idx)
                             }
                         }
-                        Spacer(Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onToggleInfoExpanded),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (infoExpanded) {
-                                    Icons.Outlined.KeyboardArrowUp
-                                } else {
-                                    Icons.Outlined.KeyboardArrowDown
-                                },
-                                contentDescription = if (infoExpanded) "收起资料" else "展开资料",
-                                tint = colors.textDim,
-                                modifier = Modifier.size(20.dp)
+                    } else if (metaRows.isNotEmpty()) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            ProfileMetaRow(
+                                icon = metaRows.first().first,
+                                text = metaRows.first().second
                             )
                         }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onToggleInfoExpanded),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (infoExpanded) {
+                                Icons.Outlined.KeyboardArrowDown
+                            } else {
+                                Icons.Outlined.KeyboardArrowUp
+                            },
+                            contentDescription = if (infoExpanded) "收起资料" else "展开资料",
+                            tint = colors.textDim,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
 
+                val extraMetaRows = if (tagList.isNotEmpty()) metaRows else metaRows.drop(1)
                 AnimatedVisibility(
-                    visible = infoExpanded || tagList.isEmpty(),
+                    visible = infoExpanded,
                     enter = expandVertically(tween(200)) + fadeIn(tween(180)),
                     exit = shrinkVertically(tween(180)) + fadeOut(tween(120))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = if (tagList.isNotEmpty()) 10.dp else 0.dp),
+                            .padding(top = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        if (user.verifiedReason.isNotBlank()) {
-                            ProfileMetaRow(
-                                icon = Icons.Outlined.VerifiedUser,
-                                text = user.verifiedReason
-                            )
+                        extraMetaRows.forEach { (icon, text) ->
+                            ProfileMetaRow(icon = icon, text = text)
                         }
-                        if (ipLocation.isNotBlank()) {
-                            ProfileMetaRow(
-                                icon = Icons.Outlined.Public,
-                                text = "IP属地：$ipLocation"
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenMoreInfo)
+                                .padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "更多资料",
+                                color = colors.textDim,
+                                fontSize = 13.5.sp
                             )
-                        }
-                        if (birthday.isNotBlank()) {
-                            ProfileMetaRow(
-                                icon = Icons.Outlined.CalendarToday,
-                                text = birthday
-                            )
-                        }
-                        if (location.isNotBlank() && location != ipLocation) {
-                            ProfileMetaRow(
-                                icon = Icons.Outlined.LocationOn,
-                                text = location
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colors.textFaint,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
                 }
-            }
-
-            // Centered "更多资料 >" link
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenMoreInfo)
-                    .padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "更多资料",
-                    color = colors.textDim,
-                    fontSize = 13.5.sp
-                )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = colors.textFaint,
-                    modifier = Modifier.size(16.dp)
-                )
             }
         }
     }
