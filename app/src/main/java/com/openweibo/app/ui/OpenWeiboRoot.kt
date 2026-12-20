@@ -129,9 +129,14 @@ import com.openweibo.app.data.WeiboUser
 import com.openweibo.app.ui.account.AccountScreen
 import com.openweibo.app.ui.components.AppSnackbar
 import com.openweibo.app.ui.components.Avatar
+import com.openweibo.app.ui.components.AvatarLaunchOriginStore
 import com.openweibo.app.ui.components.Hairline
+import com.openweibo.app.ui.components.LocalAvatarLaunchOrigin
 import com.openweibo.app.ui.components.LocalRichTextClickHandler
+import com.openweibo.app.ui.components.ProfileCircularRevealContainer
 import com.openweibo.app.ui.components.RichTextClickHandler
+import com.openweibo.app.ui.components.SlideOverOverlayContainer
+import androidx.compose.ui.geometry.Rect
 import com.openweibo.app.ui.chat.ChatThreadScreen
 import com.openweibo.app.ui.chat.ChatThreadViewModel
 import com.openweibo.app.ui.message.MessageScreen
@@ -202,7 +207,10 @@ private sealed interface OverlayTarget {
         val tab: DetailTab,
         val scrollToSection: Boolean = false
     ) : OverlayTarget
-    data class Profile(val user: WeiboUser) : OverlayTarget
+    data class Profile(
+        val user: WeiboUser,
+        val originBounds: Rect? = null
+    ) : OverlayTarget
     data class Search(val query: String) : OverlayTarget
     data class Followers(val user: WeiboUser) : OverlayTarget
     data class Following(val user: WeiboUser) : OverlayTarget
@@ -216,7 +224,8 @@ private const val UPDATE_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
 
 private data class OverlayEntry(
     val id: Long,
-    val target: OverlayTarget
+    val target: OverlayTarget,
+    val isClosing: Boolean = false
 )
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
@@ -420,9 +429,24 @@ fun OpenWeiboRoot(
             }
         }
 
-        fun popOverlay(entryId: Long) {
+        val avatarOriginStore = remember { AvatarLaunchOriginStore() }
+
+        fun removeOverlay(entryId: Long) {
             val index = overlays.indexOfLast { it.id == entryId }
             if (index >= 0) overlays.removeAt(index)
+        }
+
+        fun popOverlay(entryId: Long) {
+            val index = overlays.indexOfLast { it.id == entryId }
+            if (index < 0) return
+            val entry = overlays[index]
+            if (entry.target is OverlayTarget.Detail || entry.target is OverlayTarget.Profile) {
+                if (!entry.isClosing) {
+                    overlays[index] = entry.copy(isClosing = true)
+                }
+            } else {
+                overlays.removeAt(index)
+            }
         }
 
         fun startSave(postId: String, images: List<WeiboImage>) {
@@ -573,13 +597,15 @@ fun OpenWeiboRoot(
             pushOverlay(OverlayTarget.Detail(post, tab, scrollToSection))
         }
 
-        fun openProfile(user: WeiboUser) {            if (user.id.isBlank()) {
+        fun openProfile(user: WeiboUser) {
+            if (user.id.isBlank()) {
                 notify("无法打开该用户主页")
                 return
             }
-            val top = overlays.lastOrNull()?.target
+            val top = overlays.lastOrNull { !it.isClosing }?.target
             if (top is OverlayTarget.Profile && top.user.id == user.id) return
-            pushOverlay(OverlayTarget.Profile(user))
+            val originBounds = avatarOriginStore.consumeFor(user.id)?.boundsInRoot
+            pushOverlay(OverlayTarget.Profile(user, originBounds))
         }
 
         /**
@@ -786,8 +812,8 @@ fun OpenWeiboRoot(
         }
 
         val loggedIn = session != null
-        val paletteOverlayOpen = overlays.isNotEmpty()
-        val topOverlay = overlays.lastOrNull()?.target
+        val paletteOverlayOpen = overlays.any { !it.isClosing }
+        val topOverlay = overlays.lastOrNull { !it.isClosing }?.target
         val snackbarBottom = when {
             viewer != null || videoTarget != null -> 6.dp
             topOverlay is OverlayTarget.Detail -> 76.dp
@@ -819,6 +845,7 @@ fun OpenWeiboRoot(
                 }
             } else {
                 CompositionLocalProvider(
+                    LocalAvatarLaunchOrigin provides avatarOriginStore,
                     LocalLongTextLoader provides LongTextLoader { statusId ->
                         val activeSession = container.sessionManager.current
                             ?: throw AuthenticationException("登录状态已过期，请重新登录")
@@ -899,11 +926,29 @@ fun OpenWeiboRoot(
                             }
                         }
 
+                        private fun openInlineImage(imageUrl: String) {
+                            openViewer(
+                                postId = "inline-${imageUrl.hashCode()}",
+                                images = listOf(
+                                    WeiboImage(
+                                        thumbnailUrl = imageUrl,
+                                        originalUrl = imageUrl
+                                    )
+                                ),
+                                index = 0,
+                                title = "查看图片"
+                            )
+                        }
+
                         override fun onUrlClick(url: String) {
                             val normalized = when {
                                 url.startsWith("https://") -> url
                                 url.startsWith("http://") -> "https://" + url.removePrefix("http://")
                                 else -> return
+                            }
+                            if (com.openweibo.app.data.WeiboText.isLikelyImageUrl(normalized)) {
+                                openInlineImage(normalized)
+                                return
                             }
                             runCatching {
                                 container.appContext.startActivity(
@@ -912,6 +957,26 @@ fun OpenWeiboRoot(
                                 )
                             }.onFailure {
                                 notify("无法打开链接")
+                            }
+                        }
+
+                        override fun onImageUrlClick(url: String) {
+                            val normalized = when {
+                                url.startsWith("https://") -> url
+                                url.startsWith("http://") -> "https://" + url.removePrefix("http://")
+                                else -> return
+                            }
+                            if (com.openweibo.app.data.WeiboText.isLikelyImageUrl(normalized)) {
+                                openInlineImage(normalized)
+                                return
+                            }
+                            scope.launch {
+                                val resolved = container.api.resolveRedirectUrl(normalized)
+                                if (com.openweibo.app.data.WeiboText.isLikelyImageUrl(resolved)) {
+                                    openInlineImage(resolved)
+                                } else {
+                                    onUrlClick(resolved)
+                                }
                             }
                         }
                     }
@@ -1069,28 +1134,33 @@ fun OpenWeiboRoot(
                                         initialLikesCount = target.post.likesCount
                                     )
                                 )
-                                PostDetailScreen(
-                                    post = target.post,
-                                    viewModel = detailViewModel,
-                                    initialTab = target.tab,
-                                    scrollToSection = target.scrollToSection,
-                                    onClose = { popOverlay(entry.id) },
-                                    onOpenImages = ::openViewer,
-                                    onSaveImages = ::performSave,
-                                    onOpenVideo = ::openVideo,
-                                    onOpenUser = ::openProfile,
-                                    onOpenPost = { post ->
-                                        openPost(post, DetailTab.Comments, scrollToSection = false)
-                                    },
-                                    currentUid = currentSession.uid,
-                                    onManagePost = { manageTarget = it },
-                                    onSnackbar = { notify(it) },
-                                    onLoginExpired = {
-                                        closeOverlays()
-                                        container.sessionManager.clear()
-                                        notify("登录已过期，请重新登录")
-                                    }
-                                )
+                                SlideOverOverlayContainer(
+                                    isClosing = entry.isClosing,
+                                    onDismissed = { removeOverlay(entry.id) }
+                                ) {
+                                    PostDetailScreen(
+                                        post = target.post,
+                                        viewModel = detailViewModel,
+                                        initialTab = target.tab,
+                                        scrollToSection = target.scrollToSection,
+                                        onClose = { popOverlay(entry.id) },
+                                        onOpenImages = ::openViewer,
+                                        onSaveImages = ::performSave,
+                                        onOpenVideo = ::openVideo,
+                                        onOpenUser = ::openProfile,
+                                        onOpenPost = { post ->
+                                            openPost(post, DetailTab.Comments, scrollToSection = false)
+                                        },
+                                        currentUid = currentSession.uid,
+                                        onManagePost = { manageTarget = it },
+                                        onSnackbar = { notify(it) },
+                                        onLoginExpired = {
+                                            closeOverlays()
+                                            container.sessionManager.clear()
+                                            notify("登录已过期，请重新登录")
+                                        }
+                                    )
+                                }
                             }
 
                             is OverlayTarget.Profile -> {
@@ -1102,39 +1172,50 @@ fun OpenWeiboRoot(
                                         target.user
                                     )
                                 )
-                                ProfileScreen(
-                                    initialUser = target.user,
-                                    viewModel = profileViewModel,
-                                    onClose = { popOverlay(entry.id) },
-                                    onOpenImages = ::openViewer,
-                                    onSaveImages = ::performSave,
-                                    onOpenComments = { post ->
-                                        openPost(post, DetailTab.Comments, scrollToSection = true)
-                                    },
-                                    onOpenReposts = { post ->
-                                        openPost(post, DetailTab.Reposts, scrollToSection = true)
-                                    },
-                                    onOpenVideo = ::openVideo,
-                                    onOpenUser = ::openProfile,
-                                    currentUid = currentSession.uid,
-                                    onManagePost = { manageTarget = it },
-                                    onSendMessage = { user ->
-                                        closeOverlays()
-                                        pendingMessageUser = user
-                                    },
-                                    onOpenFollowers = { user ->
-                                        pushOverlay(OverlayTarget.Followers(user))
-                                    },
-                                    onOpenFollowing = { user ->
-                                        pushOverlay(OverlayTarget.Following(user))
-                                    },
-                                    onSnackbar = { notify(it) },
-                                    onLoginExpired = {
-                                        closeOverlays()
-                                        container.sessionManager.clear()
-                                        notify("登录已过期，请重新登录")
-                                    }
-                                )
+                                var targetAvatarBounds by remember(entry.id) { mutableStateOf<Rect?>(null) }
+                                ProfileCircularRevealContainer(
+                                    user = target.user,
+                                    originBounds = target.originBounds,
+                                    targetAvatarBounds = targetAvatarBounds,
+                                    isClosing = entry.isClosing,
+                                    onDismissed = { removeOverlay(entry.id) }
+                                ) { hideHeaderAvatar ->
+                                    ProfileScreen(
+                                        initialUser = target.user,
+                                        viewModel = profileViewModel,
+                                        onClose = { popOverlay(entry.id) },
+                                        onOpenImages = ::openViewer,
+                                        onSaveImages = ::performSave,
+                                        onOpenComments = { post ->
+                                            openPost(post, DetailTab.Comments, scrollToSection = true)
+                                        },
+                                        onOpenReposts = { post ->
+                                            openPost(post, DetailTab.Reposts, scrollToSection = true)
+                                        },
+                                        onOpenVideo = ::openVideo,
+                                        onOpenUser = ::openProfile,
+                                        currentUid = currentSession.uid,
+                                        onManagePost = { manageTarget = it },
+                                        onSendMessage = { user ->
+                                            closeOverlays()
+                                            pendingMessageUser = user
+                                        },
+                                        onOpenFollowers = { user ->
+                                            pushOverlay(OverlayTarget.Followers(user))
+                                        },
+                                        onOpenFollowing = { user ->
+                                            pushOverlay(OverlayTarget.Following(user))
+                                        },
+                                        onSnackbar = { notify(it) },
+                                        onLoginExpired = {
+                                            closeOverlays()
+                                            container.sessionManager.clear()
+                                            notify("登录已过期，请重新登录")
+                                        },
+                                        hideHeaderAvatar = hideHeaderAvatar,
+                                        onAvatarBoundsChanged = { targetAvatarBounds = it }
+                                    )
+                                }
                             }
 
                             is OverlayTarget.Followers -> {
@@ -1310,19 +1391,22 @@ fun OpenWeiboRoot(
                         overflowTarget = null
                         val clipboard = container.appContext
                             .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val textToCopy = post.text.ifBlank { post.retweet?.text.orEmpty() }
+                        val rawCopy = post.text.ifBlank { post.retweet?.text.orEmpty() }
                             .ifBlank { post.webUrl }
+                        val textToCopy = com.openweibo.app.data.WeiboText.displayPlain(rawCopy)
                         clipboard.setPrimaryClip(ClipData.newPlainText("微博正文", textToCopy))
                         notify("已复制微博内容")
                     },
                     onFreeSelectText = {
                         overflowTarget = null
                         val body = buildString {
-                            if (post.text.isNotBlank()) append(post.text)
+                            if (post.text.isNotBlank()) {
+                                append(com.openweibo.app.data.WeiboText.displayPlain(post.text))
+                            }
                             val rtText = post.retweet?.text.orEmpty()
                             if (rtText.isNotBlank()) {
                                 if (isNotEmpty()) append("\n\n//@${post.retweet?.user?.screenName.orEmpty()}：\n")
-                                append(rtText)
+                                append(com.openweibo.app.data.WeiboText.displayPlain(rtText))
                             }
                         }
                         if (body.isNotBlank()) {
@@ -1363,7 +1447,7 @@ fun OpenWeiboRoot(
                         overflowTarget = null
                         val shareBody = buildString {
                             append("@").append(post.user.screenName).append("：")
-                            append(post.text.take(180))
+                            append(com.openweibo.app.data.WeiboText.displayPlain(post.text).take(180))
                             if (post.webUrl.isNotBlank()) {
                                 append("\n").append(post.webUrl)
                             }
@@ -1489,7 +1573,7 @@ fun OpenWeiboRoot(
                         repostMenuTarget = null
                         val shareBody = buildString {
                             append("@").append(post.user.screenName).append("：")
-                            append(post.text.take(180))
+                            append(com.openweibo.app.data.WeiboText.displayPlain(post.text).take(180))
                             if (post.webUrl.isNotBlank()) {
                                 append("\n").append(post.webUrl)
                             }

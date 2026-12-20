@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.openweibo.app.AppContainer
 import com.openweibo.app.data.AuthenticationException
 import com.openweibo.app.data.PostChange
+import com.openweibo.app.data.ProfileExtraInfo
 import com.openweibo.app.data.WeiboApiException
 import com.openweibo.app.data.WeiboPost
 import com.openweibo.app.data.WeiboUser
@@ -20,6 +21,7 @@ import java.io.IOException
 
 data class ProfileUiState(
     val user: WeiboUser? = null,
+    val extraInfo: ProfileExtraInfo = ProfileExtraInfo(),
     val posts: List<WeiboPost> = emptyList(),
     val initialLoading: Boolean = true,
     val refreshing: Boolean = false,
@@ -53,6 +55,7 @@ class ProfileViewModel(
     private var nextSinceId: String? = null
     private var sinceMode = false
     private var job: Job? = null
+    private var extraInfoJob: Job? = null
     private var started = false
 
     init {
@@ -109,6 +112,13 @@ class ProfileViewModel(
             loadMoreError = null,
             authExpired = false
         )
+        extraInfoJob?.cancel()
+        extraInfoJob = viewModelScope.launch {
+            runCatching { container.api.fetchProfileExtraInfo(session, uid) }
+                .onSuccess { extra ->
+                    _state.value = _state.value.copy(extraInfo = extra)
+                }
+        }
         job = viewModelScope.launch {
             try {
                 val page = container.api.fetchProfile(session, uid, 1)

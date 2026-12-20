@@ -292,6 +292,56 @@ class WeiboApi(
         )
     }
 
+    suspend fun fetchProfileExtraInfo(session: Session, uid: String): ProfileExtraInfo = withContext(Dispatchers.IO) {
+        if (uid.isBlank()) return@withContext ProfileExtraInfo()
+        var merged = ProfileExtraInfo()
+        runCatching {
+            val mobileRoot = executeMobileJson(
+                "https://m.weibo.cn/api/container/getIndex?containerid=230283${uid}_-_INFO",
+                session.cookies
+            )
+            merged = WeiboParser.parseProfileExtraInfo(mobileRoot)
+        }
+        val desktopCookies = session.desktopCookies.ifBlank { session.cookies }
+        runCatching {
+            val desktopRoot = executeDesktopJson(
+                "https://weibo.com/ajax/profile/detail?uid=$uid",
+                desktopCookies
+            )
+            val desktopInfo = WeiboParser.parseProfileExtraInfo(desktopRoot)
+            merged = ProfileExtraInfo(
+                ipLocation = merged.ipLocation.ifBlank { desktopInfo.ipLocation },
+                birthday = merged.birthday.ifBlank { desktopInfo.birthday },
+                location = merged.location.ifBlank { desktopInfo.location },
+                gender = merged.gender.ifBlank { desktopInfo.gender },
+                createdAt = merged.createdAt.ifBlank { desktopInfo.createdAt },
+                sunshineCredit = merged.sunshineCredit.ifBlank { desktopInfo.sunshineCredit },
+                labels = (desktopInfo.labels + merged.labels).distinct(),
+                infoItems = (merged.infoItems + desktopInfo.infoItems).distinctBy { it.first }
+            )
+        }
+        merged
+    }
+
+    /** Resolves short links (e.g. t.cn) to their final HTTPS destination URL. */
+    suspend fun resolveRedirectUrl(url: String): String = withContext(Dispatchers.IO) {
+        val normalized = when {
+            url.startsWith("https://", ignoreCase = true) -> url
+            url.startsWith("http://", ignoreCase = true) -> "https://" + url.substring(7)
+            else -> return@withContext url
+        }
+        runCatching {
+            val request = Request.Builder()
+                .url(normalized)
+                .head()
+                .header("User-Agent", MOBILE_USER_AGENT)
+                .build()
+            client.newCall(request).execute().use { response ->
+                response.request.url.toString()
+            }
+        }.getOrDefault(normalized)
+    }
+
     suspend fun fetchHotSearch(
         cookies: String,
         category: HotCategory
@@ -1536,8 +1586,8 @@ class WeiboApi(
         return executeJson(client, requestBuilder.build())
     }
 
-    private fun executeDesktopJson(url: String): JsonElement {
-        val request = Request.Builder()
+    private fun executeDesktopJson(url: String, cookies: String = ""): JsonElement {
+        val builder = Request.Builder()
             .url(url)
             .get()
             .header("User-Agent", DESKTOP_USER_AGENT)
@@ -1545,8 +1595,11 @@ class WeiboApi(
             .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
             .header("Referer", "https://weibo.com/")
             .header("X-Requested-With", "XMLHttpRequest")
-            .build()
-        return executeJson(client, request)
+        val cleanCookies = sanitizeCookies(cookies)
+        if (cleanCookies.isNotBlank()) {
+            builder.header("Cookie", cleanCookies)
+        }
+        return executeJson(client, builder.build())
     }
 
     private fun executeJson(client: OkHttpClient, request: Request): JsonElement {

@@ -25,9 +25,16 @@ object WeiboParser {
                 "profile_image_url_https"
             )
         )
-        val verifiedType = raw.int("verified_type")
+        val verifiedType = if (raw.containsKey("verified_type")) raw.int("verified_type") else -1
         val verified = raw.boolean("verified") ||
-            raw.containsKey("verified_type") && verifiedType >= 0 && verifiedType != 220
+            (verifiedType >= 0 && verifiedType != 220)
+        val coverImage = normalizeUrl(
+            raw.string(
+                "cover_image_phone",
+                "cover_image",
+                "profile_background_image_url"
+            )
+        )
         return WeiboUser(
             id = id,
             screenName = screenName,
@@ -42,7 +49,13 @@ object WeiboParser {
                 ?: parseCount(raw.string("statuses_count", "statuses_count_str")),
             description = raw.string("description"),
             following = raw.boolean("following"),
-            followsMe = raw.boolean("follow_me", "followMe")
+            followsMe = raw.boolean("follow_me", "followMe"),
+            coverImageUrl = coverImage,
+            gender = raw.string("gender"),
+            ipLocation = raw.string("ip_location", "region_name").removePrefix("IP属地：").trim(),
+            birthday = raw.string("birthday"),
+            location = raw.string("location"),
+            verifiedType = verifiedType
         )
     }
 
@@ -154,7 +167,13 @@ object WeiboParser {
             fallbackUser == null -> parsedUser
             parsedUser.id == fallbackUser.id -> parsedUser.copy(
                 following = fallbackUser.following,
-                followsMe = fallbackUser.followsMe
+                followsMe = fallbackUser.followsMe,
+                coverImageUrl = parsedUser.coverImageUrl.ifBlank { fallbackUser.coverImageUrl },
+                gender = parsedUser.gender.ifBlank { fallbackUser.gender },
+                ipLocation = parsedUser.ipLocation.ifBlank { fallbackUser.ipLocation },
+                birthday = parsedUser.birthday.ifBlank { fallbackUser.birthday },
+                location = parsedUser.location.ifBlank { fallbackUser.location },
+                verifiedType = if (parsedUser.verifiedType >= 0) parsedUser.verifiedType else fallbackUser.verifiedType
             )
             else -> parsedUser
         }
@@ -164,6 +183,70 @@ object WeiboParser {
             nextPage = page + 1,
             hasMore = distinct.isNotEmpty(),
             nextSinceId = sinceId
+        )
+    }
+
+    fun parseProfileExtraInfo(root: JsonElement): ProfileExtraInfo {
+        val data = (root as? JsonObject)?.get("data").asObjectOrNull() ?: return ProfileExtraInfo()
+        var ipLocation = data.string("ip_location").removePrefix("IP属地：").trim()
+        var birthday = data.string("birthday").trim()
+        var location = data.string("location").trim()
+        var gender = data.string("gender").trim()
+        var createdAt = data.string("created_at").trim()
+        var sunshineCredit = data["sunshine_credit"].asObjectOrNull()?.string("level").orEmpty().trim()
+        val labels = mutableListOf<String>()
+        val infoItems = mutableListOf<Pair<String, String>>()
+
+        data["label_desc"].asArrayOrNull()?.forEach { el ->
+            val obj = el.asObjectOrNull()
+            val name = obj?.string("name").orEmpty().trim()
+            if (name.isNotBlank()) labels += name
+        }
+
+        val cards = data["cards"].asArrayOrNull()
+        cards?.forEach { cardEl ->
+            val card = cardEl.asObjectOrNull() ?: return@forEach
+            val groups = card["card_group"].asArrayOrNull() ?: return@forEach
+            groups.forEach { groupEl ->
+                val item = groupEl.asObjectOrNull() ?: return@forEach
+                val itemName = item.string("item_name").trim()
+                val itemContent = item.string("item_content").trim()
+                if (itemName.isBlank() || itemContent.isBlank()) return@forEach
+                when {
+                    itemName.contains("IP属地", ignoreCase = true) -> {
+                        if (ipLocation.isBlank()) ipLocation = itemContent.removePrefix("IP属地：").trim()
+                    }
+                    itemName.contains("生日") -> {
+                        if (birthday.isBlank()) birthday = itemContent
+                    }
+                    itemName.contains("所在地") || itemName == "地区" -> {
+                        if (location.isBlank()) location = itemContent
+                    }
+                    itemName.contains("性别") -> {
+                        if (gender.isBlank()) gender = itemContent
+                    }
+                    itemName.contains("注册时间") -> {
+                        if (createdAt.isBlank()) createdAt = itemContent
+                    }
+                    itemName.contains("阳光信用") -> {
+                        if (sunshineCredit.isBlank()) sunshineCredit = itemContent
+                    }
+                }
+                if (infoItems.none { it.first == itemName }) {
+                    infoItems += itemName to itemContent
+                }
+            }
+        }
+
+        return ProfileExtraInfo(
+            ipLocation = ipLocation,
+            birthday = birthday,
+            location = location,
+            gender = gender,
+            createdAt = createdAt,
+            sunshineCredit = sunshineCredit,
+            labels = labels.distinct(),
+            infoItems = infoItems
         )
     }
 

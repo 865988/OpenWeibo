@@ -71,9 +71,19 @@ private const val LOGIN_URL =
     "https://passport.weibo.com/sso/signin?entry=wapsso&source=wapssowb&url=https%3A%2F%2Fm.weibo.cn"
 
 private val LOGIN_SUB_COOKIE_REGEX = Regex("(?:^|;\\s*)SUB=([^;\\s]+)")
+private val LOGIN_SUBP_COOKIE_REGEX = Regex("(?:^|;\\s*)SUBP=([^;\\s]+)")
+private val LOGIN_SSO_STATE_REGEX = Regex("(?:^|;\\s*)SSOLoginState=([^;\\s]+)")
+private val LOGIN_MLOGIN_REGEX = Regex("(?:^|;\\s*)MLOGIN=1(?:;|$)")
 
 private fun hasLoginCookie(cookies: String): Boolean =
     LOGIN_SUB_COOKIE_REGEX.find(cookies)?.groupValues?.getOrNull(1)?.isNotBlank() == true
+
+private fun hasAuthenticatedSessionCookie(cookies: String): Boolean {
+    if (!hasLoginCookie(cookies)) return false
+    return LOGIN_SUBP_COOKIE_REGEX.containsMatchIn(cookies) ||
+        LOGIN_SSO_STATE_REGEX.containsMatchIn(cookies) ||
+        LOGIN_MLOGIN_REGEX.containsMatchIn(cookies)
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -89,26 +99,38 @@ fun LoginScreen(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var pageTitle by remember { mutableStateOf("正在打开微博登录") }
+    var currentUrl by remember { mutableStateOf(LOGIN_URL) }
     var validating by remember { mutableStateOf(false) }
+    var showBlockingOverlay by remember { mutableStateOf(false) }
     var autoCheckToken by remember { mutableIntStateOf(0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var lastFailedCookies by remember { mutableStateOf<String?>(null) }
 
     fun readCookies(): Pair<String, String> {
-        val mobile = cookieManager.getCookie("https://m.weibo.cn/")
+        val mWeibo = cookieManager.getCookie("https://m.weibo.cn/")
             ?: cookieManager.getCookie("https://m.weibo.cn")
             ?: ""
+        val weiboCn = cookieManager.getCookie("https://weibo.cn/")
+            ?: cookieManager.getCookie("https://weibo.cn")
+            ?: ""
+        val mobile = mWeibo.ifBlank { weiboCn }
         val desktop = cookieManager.getCookie("https://weibo.com/")
             ?: cookieManager.getCookie("https://weibo.com")
             ?: ""
         return mobile to desktop
     }
 
-    fun verifyLogin(manualRetry: Boolean) {
+    fun verifyLogin(manualRetry: Boolean, silentBackground: Boolean = false) {
         if (validating) return
         val (mobileCookies, desktopCookies) = readCookies()
         val effectiveCookies = mobileCookies.ifBlank { desktopCookies }
-        if (effectiveCookies.isBlank() || !hasLoginCookie(effectiveCookies)) {
+        val landed = isWeiboLandingUrl(currentUrl)
+        val hasCreds = if (manualRetry || landed) {
+            hasLoginCookie(effectiveCookies)
+        } else {
+            hasAuthenticatedSessionCookie(effectiveCookies)
+        }
+        if (effectiveCookies.isBlank() || !hasCreds) {
             if (manualRetry) {
                 errorMessage = "还没有检测到登录凭证，请在页面内完成微博登录。"
             }
@@ -118,7 +140,10 @@ fun LoginScreen(
         if (!manualRetry && fingerprint == lastFailedCookies) return
 
         validating = true
-        errorMessage = null
+        showBlockingOverlay = manualRetry || !silentBackground || landed
+        if (!silentBackground) {
+            errorMessage = null
+        }
         scope.launch {
             try {
                 cookieManager.flush()
@@ -127,7 +152,7 @@ fun LoginScreen(
                 onAuthenticated(session)
             } catch (error: Exception) {
                 lastFailedCookies = fingerprint
-                if (manualRetry || hasLoginCookie(effectiveCookies)) {
+                if (manualRetry || landed) {
                     errorMessage = when (error) {
                         is AuthenticationException -> "检测到登录状态但校验未通过，请稍候或点击重试。"
                         else -> error.message ?: "登录校验失败，请重试。"
@@ -135,27 +160,36 @@ fun LoginScreen(
                 }
             } finally {
                 validating = false
+                showBlockingOverlay = false
             }
         }
     }
 
-    // Immediate check when WebView signals page/route changes.
+    // Immediate check when WebView signals page/route changes onto a Weibo landing page.
     LaunchedEffect(autoCheckToken) {
         if (autoCheckToken <= 0) return@LaunchedEffect
+        lastFailedCookies = null
         delay(450)
-        verifyLogin(manualRetry = false)
+        verifyLogin(manualRetry = false, silentBackground = false)
     }
 
-    // Lightweight background observer for SPA/SMS/QR logins that write SUB cookie
-    // without triggering a full page navigation.
+    // Lightweight background observer for SPA/SMS/QR logins that write authenticated
+    // cookies without triggering a full page navigation. Runs silently while still on
+    // passport/captcha pages so it never steals touch focus or interrupts verification.
     LaunchedEffect(Unit) {
         while (true) {
-            delay(1200)
+            delay(1500)
             if (!validating) {
                 val (mobile, desktop) = readCookies()
                 val combined = mobile.ifBlank { desktop }
-                if (hasLoginCookie(combined)) {
-                    verifyLogin(manualRetry = false)
+                val landed = isWeiboLandingUrl(currentUrl)
+                val ready = if (landed) {
+                    hasLoginCookie(combined)
+                } else {
+                    !isVerificationPageUrl(currentUrl) && hasAuthenticatedSessionCookie(combined)
+                }
+                if (ready) {
+                    verifyLogin(manualRetry = false, silentBackground = !landed)
                 }
             }
         }
@@ -233,6 +267,7 @@ fun LoginScreen(
                                 cookieManager = cookieManager,
                                 onProgress = { progress = it },
                                 onTitle = { pageTitle = it },
+                                onUrlChanged = { currentUrl = it },
                                 onWebView = { webView = it },
                                 onNavigationSignal = { autoCheckToken++ }
                             )
@@ -253,6 +288,7 @@ fun LoginScreen(
                                 cookieManager = cookieManager,
                                 onProgress = { progress = it },
                                 onTitle = { pageTitle = it },
+                                onUrlChanged = { currentUrl = it },
                                 onWebView = { webView = it },
                                 onNavigationSignal = { autoCheckToken++ }
                             )
@@ -283,7 +319,7 @@ fun LoginScreen(
             }
         }
 
-        if (validating) {
+        if (showBlockingOverlay) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -521,6 +557,7 @@ private fun LoginWebView(
     cookieManager: CookieManager,
     onProgress: (Int) -> Unit,
     onTitle: (String) -> Unit,
+    onUrlChanged: (String) -> Unit,
     onWebView: (WebView) -> Unit,
     onNavigationSignal: () -> Unit
 ) {
@@ -537,12 +574,14 @@ private fun LoginWebView(
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
+                    javaScriptCanOpenWindowsAutomatically = true
+                    setSupportMultipleWindows(false)
                     loadsImagesAutomatically = true
                     useWideViewPort = true
                     loadWithOverviewMode = true
                     allowFileAccess = false
                     allowContentAccess = false
-                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     mediaPlaybackRequiresUserGesture = true
                     userAgentString =
                         "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 " +
@@ -564,11 +603,25 @@ private fun LoginWebView(
                         view: WebView?,
                         request: WebResourceRequest?
                     ): Boolean {
-                        return !WeiboSecurity.isTrustedLoginNavigationUrl(request?.url)
+                        val uri = request?.url ?: return false
+                        // Never block subframe/iframe navigations (e.g. Weibo Shield / GeeTest CAPTCHA frames).
+                        if (!request.isForMainFrame) return false
+                        val scheme = uri.scheme?.lowercase().orEmpty()
+                        if (scheme == "javascript" || scheme == "about") return false
+                        if (scheme == "http") {
+                            val upgraded = uri.buildUpon().scheme("https").build()
+                            if (WeiboSecurity.isTrustedLoginNavigationUrl(upgraded)) {
+                                view?.loadUrl(upgraded.toString())
+                                return true
+                            }
+                            return true
+                        }
+                        return !WeiboSecurity.isTrustedLoginNavigationUrl(uri)
                     }
 
                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                         onProgress(5)
+                        if (!url.isNullOrBlank()) onUrlChanged(url)
                     }
 
                     override fun doUpdateVisitedHistory(
@@ -577,11 +630,15 @@ private fun LoginWebView(
                         isReload: Boolean
                     ) {
                         super.doUpdateVisitedHistory(view, url, isReload)
+                        if (!url.isNullOrBlank()) onUrlChanged(url)
+                        cookieManager.flush()
                         if (isWeiboLandingUrl(url)) onNavigationSignal()
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         onProgress(100)
+                        if (!url.isNullOrBlank()) onUrlChanged(url)
+                        cookieManager.flush()
                         if (isWeiboLandingUrl(url)) onNavigationSignal()
                     }
                 }
@@ -592,11 +649,22 @@ private fun LoginWebView(
     )
 }
 
+private fun isVerificationPageUrl(url: String?): Boolean {
+    val lower = url?.lowercase().orEmpty()
+    if (lower.isBlank()) return false
+    return lower.contains("captcha") ||
+        lower.contains("security.weibo") ||
+        lower.contains("/verify") ||
+        lower.contains("geetest")
+}
+
 private fun isWeiboLandingUrl(url: String?): Boolean {
     val uri = url?.let { android.net.Uri.parse(it) } ?: return false
     if (!uri.scheme.equals("https", ignoreCase = true)) return false
-    val host = uri.host.orEmpty()
-    if (host.contains("passport")) return false
+    val host = uri.host.orEmpty().lowercase()
+    if (host.contains("passport") || host.contains("security") || host.contains("captcha")) {
+        return false
+    }
     return host == "m.weibo.cn" ||
         host.endsWith(".weibo.cn") ||
         host == "weibo.com" ||

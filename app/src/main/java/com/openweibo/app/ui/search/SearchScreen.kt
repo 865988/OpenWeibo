@@ -59,6 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -828,17 +830,23 @@ private fun SearchUserItemContent(
     modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
+    val avatarOrigin = com.openweibo.app.ui.components.LocalAvatarLaunchOrigin.current
+    var avatarBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable {
+                avatarOrigin.record(user, avatarBounds)
+                onClick()
+            }
             .then(modifier),
         verticalAlignment = Alignment.CenterVertically
     ) {
         com.openweibo.app.ui.components.Avatar(
             url = user.avatarUrl,
             name = user.screenName,
-            size = 42.dp
+            size = 42.dp,
+            modifier = Modifier.onGloballyPositioned { avatarBounds = it.boundsInRoot() }
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {

@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -36,14 +38,17 @@ interface RichTextClickHandler {
     fun onTopicClick(topic: String)
     fun onMentionClick(screenName: String)
     fun onUrlClick(url: String)
+    fun onImageUrlClick(url: String) = onUrlClick(url)
 }
 
 val LocalRichTextClickHandler = staticCompositionLocalOf<RichTextClickHandler?> { null }
 
 private const val VIDEO_ICON_INLINE_ID = "__weibo_video_icon__"
+private const val IMAGE_ICON_INLINE_ID = "__weibo_image_icon__"
+private const val LINK_ICON_INLINE_ID = "__weibo_link_icon__"
 
 private val RICH_TOKEN_REGEX = Regex(
-    "(\\[[^\\[\\]\\n]{1,14}\\])|(#[^#\\n]{1,40}#)|(@[\\u4E00-\\u9FA5A-Za-z0-9_-]{1,30})|(https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)|([\\u4E00-\\u9FA5A-Za-z0-9_·-]{1,30}的微博视频|微博视频|秒拍视频)"
+    "(⟦[^⟦⟧|\\n]{1,40}\\|https?://[^⟦⟧\\s]+⟧)|(\\[[^\\[\\]\\n]{1,14}\\])|(#[^#\\n]{1,40}#)|(@[\\u4E00-\\u9FA5A-Za-z0-9_-]{1,30})|(https?://[A-Za-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+)|([\\u4E00-\\u9FA5A-Za-z0-9_·-]{1,30}的微博视频|微博视频|秒拍视频)"
 )
 
 @Composable
@@ -103,7 +108,51 @@ fun WeiboRichText(
                 } else {
                     null
                 }
-                if (emojiUrl != null) {
+                if (token.startsWith("⟦") && token.endsWith("⟧")) {
+                    val inner = token.substring(1, token.length - 1)
+                    val sep = inner.indexOf('|')
+                    val label = if (sep > 0) inner.substring(0, sep) else "查看图片"
+                    val url = if (sep > 0) inner.substring(sep + 1) else ""
+                    val isPhoto = label == "查看图片" || label == "评论配图"
+                    val iconId = if (isPhoto) IMAGE_ICON_INLINE_ID else LINK_ICON_INLINE_ID
+                    if (!inlineMap.containsKey(iconId)) {
+                        inlineMap[iconId] = InlineTextContent(
+                            placeholder = Placeholder(
+                                width = videoIconSize,
+                                height = videoIconSize,
+                                placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
+                            )
+                        ) {
+                            Icon(
+                                imageVector = if (isPhoto) Icons.Outlined.Image else Icons.Outlined.Link,
+                                contentDescription = label,
+                                tint = accentColor,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    if (clickHandler != null && url.isNotBlank()) {
+                        withLink(
+                            LinkAnnotation.Clickable(
+                                tag = if (isPhoto) "imgurl:$url" else "url:$url",
+                                styles = linkStyles
+                            ) {
+                                if (isPhoto) clickHandler.onImageUrlClick(url)
+                                else clickHandler.onUrlClick(url)
+                            }
+                        ) {
+                            appendInlineContent(id = iconId, alternateText = "[$label]")
+                            append(" ")
+                            append(label)
+                        }
+                    } else {
+                        pushStyle(SpanStyle(color = accentColor))
+                        appendInlineContent(id = iconId, alternateText = "[$label]")
+                        append(" ")
+                        append(label)
+                        pop()
+                    }
+                } else if (emojiUrl != null) {
                     appendInlineContent(id = token, alternateText = token)
                     if (!inlineMap.containsKey(token)) {
                         inlineMap[token] = InlineTextContent(

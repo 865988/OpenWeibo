@@ -65,6 +65,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -166,7 +168,7 @@ fun PostDetailScreen(
     fun sharePostSystem() {
         val shareBody = buildString {
             append("@").append(post.user.screenName).append("：")
-            append(post.text.take(180))
+            append(com.openweibo.app.data.WeiboText.displayPlain(post.text).take(180))
             if (post.webUrl.isNotBlank()) {
                 append("\n").append(post.webUrl)
             }
@@ -1060,6 +1062,8 @@ private fun ShareCommentRow(
     onOpenReplies: () -> Unit
 ) {
     val colors = AppTheme.colors
+    val avatarOrigin = com.openweibo.app.ui.components.LocalAvatarLaunchOrigin.current
+    var avatarBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
 
     Row(
         modifier = Modifier
@@ -1073,8 +1077,12 @@ private fun ShareCommentRow(
             name = comment.user.screenName,
             size = 36.dp,
             modifier = Modifier
+                .onGloballyPositioned { avatarBounds = it.boundsInRoot() }
                 .clip(CircleShape)
-                .clickable { onOpenUser(comment.user) }
+                .clickable {
+                    avatarOrigin.record(comment.user, avatarBounds)
+                    onOpenUser(comment.user)
+                }
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -1095,7 +1103,10 @@ private fun ShareCommentRow(
                             modifier = Modifier
                                 .weight(1f, fill = false)
                                 .clip(RoundedCornerShape(3.dp))
-                                .clickable { onOpenUser(comment.user) }
+                                .clickable {
+                                    avatarOrigin.record(comment.user, avatarBounds)
+                                    onOpenUser(comment.user)
+                                }
                         )
                         if (comment.user.verified) {
                             Spacer(Modifier.width(4.dp))
@@ -1278,6 +1289,8 @@ private fun ShareCommentRow(
 @Composable
 private fun RepostRow(repost: WeiboRepost, onOpenUser: (WeiboUser) -> Unit) {
     val colors = AppTheme.colors
+    val avatarOrigin = com.openweibo.app.ui.components.LocalAvatarLaunchOrigin.current
+    var avatarBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1289,8 +1302,12 @@ private fun RepostRow(repost: WeiboRepost, onOpenUser: (WeiboUser) -> Unit) {
             name = repost.user.screenName,
             size = 36.dp,
             modifier = Modifier
+                .onGloballyPositioned { avatarBounds = it.boundsInRoot() }
                 .clip(CircleShape)
-                .clickable { onOpenUser(repost.user) }
+                .clickable {
+                    avatarOrigin.record(repost.user, avatarBounds)
+                    onOpenUser(repost.user)
+                }
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -1306,7 +1323,10 @@ private fun RepostRow(repost: WeiboRepost, onOpenUser: (WeiboUser) -> Unit) {
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .clip(RoundedCornerShape(3.dp))
-                        .clickable { onOpenUser(repost.user) }
+                        .clickable {
+                            avatarOrigin.record(repost.user, avatarBounds)
+                            onOpenUser(repost.user)
+                        }
                 )
                 if (repost.user.verified) {
                     Spacer(Modifier.width(4.dp))
@@ -1347,17 +1367,23 @@ private fun RepostRow(repost: WeiboRepost, onOpenUser: (WeiboUser) -> Unit) {
 @Composable
 private fun LikeRow(like: WeiboLike, onOpenUser: (WeiboUser) -> Unit) {
     val colors = AppTheme.colors
+    val avatarOrigin = com.openweibo.app.ui.components.LocalAvatarLaunchOrigin.current
+    var avatarBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onOpenUser(like.user) }
+            .clickable {
+                avatarOrigin.record(like.user, avatarBounds)
+                onOpenUser(like.user)
+            }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Avatar(
             url = like.user.avatarUrl,
             name = like.user.screenName,
-            size = 38.dp
+            size = 38.dp,
+            modifier = Modifier.onGloballyPositioned { avatarBounds = it.boundsInRoot() }
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

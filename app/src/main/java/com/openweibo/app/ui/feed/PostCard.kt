@@ -50,7 +50,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -139,6 +141,8 @@ fun PostCard(
                 .fillMaxWidth()
                 .padding(horizontal = 15.dp)
         ) {
+        val avatarOrigin = com.openweibo.app.ui.components.LocalAvatarLaunchOrigin.current
+        var avatarBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
         Row(
             modifier = if (detailMode) {
                 Modifier
@@ -152,8 +156,12 @@ fun PostCard(
                 name = post.user.screenName,
                 size = 40.dp,
                 modifier = Modifier
+                    .onGloballyPositioned { avatarBounds = it.boundsInRoot() }
                     .clip(CircleShape)
-                    .clickable { onOpenUser(post.user) }
+                    .clickable {
+                        avatarOrigin.record(post.user, avatarBounds)
+                        onOpenUser(post.user)
+                    }
             )
             Spacer(Modifier.width(11.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -169,7 +177,10 @@ fun PostCard(
                         modifier = Modifier
                             .weight(1f, fill = false)
                             .clip(RoundedCornerShape(4.dp))
-                            .clickable { onOpenUser(post.user) }
+                            .clickable {
+                                avatarOrigin.record(post.user, avatarBounds)
+                                onOpenUser(post.user)
+                            }
                     )
                     if (post.user.verified) {
                         Spacer(Modifier.width(5.dp))

@@ -1,7 +1,9 @@
 package com.openweibo.app.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
+@Immutable
 data class Session(
     val cookies: String,
     val uid: String,
@@ -16,6 +18,7 @@ data class Session(
     val desktopCookies: String = ""
 )
 
+@Immutable
 @Serializable
 data class WeiboUser(
     val id: String,
@@ -28,12 +31,19 @@ data class WeiboUser(
     val statusesCount: Long = 0L,
     val description: String = "",
     val following: Boolean = false,
-    val followsMe: Boolean = false
+    val followsMe: Boolean = false,
+    val coverImageUrl: String = "",
+    val gender: String = "",
+    val ipLocation: String = "",
+    val birthday: String = "",
+    val location: String = "",
+    val verifiedType: Int = -1
 ) {
     val isMutual: Boolean
         get() = following && followsMe
 }
 
+@Immutable
 @Serializable
 data class WeiboImage(
     val thumbnailUrl: String,
@@ -54,6 +64,7 @@ data class WeiboImage(
         }
 }
 
+@Immutable
 @Serializable
 data class VideoStream(
     val url: String,
@@ -83,6 +94,7 @@ data class VideoStream(
         get() = formatLabel == "HLS"
 }
 
+@Immutable
 @Serializable
 data class VideoPreview(
     val coverUrl: String,
@@ -102,6 +114,7 @@ data class VideoPreview(
         }
 }
 
+@Immutable
 @Serializable
 data class Retweet(
     val id: String,
@@ -144,6 +157,7 @@ data class Retweet(
     )
 }
 
+@Immutable
 @Serializable
 data class WeiboPost(
     val id: String,
@@ -216,11 +230,13 @@ data class HotPage(
     val updatedAt: Long
 )
 
+@Immutable
 data class CommentBadge(
     val name: String,
     val picUrl: String = ""
 )
 
+@Immutable
 data class WeiboComment(
     val id: String,
     val text: String,
@@ -248,6 +264,7 @@ data class CommentPage(
     val hasMore: Boolean
 )
 
+@Immutable
 data class WeiboRepost(
     val id: String,
     val text: String,
@@ -262,6 +279,7 @@ data class RepostPage(
     val hasMore: Boolean
 )
 
+@Immutable
 data class WeiboLike(
     val id: String,
     val user: WeiboUser,
@@ -285,6 +303,18 @@ data class SearchPage(
     val posts: List<WeiboPost>,
     val nextPage: Int,
     val hasMore: Boolean
+)
+
+@Immutable
+data class ProfileExtraInfo(
+    val ipLocation: String = "",
+    val birthday: String = "",
+    val location: String = "",
+    val gender: String = "",
+    val createdAt: String = "",
+    val sunshineCredit: String = "",
+    val labels: List<String> = emptyList(),
+    val infoItems: List<Pair<String, String>> = emptyList()
 )
 
 data class ProfilePage(

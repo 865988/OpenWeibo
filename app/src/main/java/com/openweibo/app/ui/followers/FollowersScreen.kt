@@ -38,10 +38,13 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -321,18 +324,26 @@ private fun FollowersList(
 @Composable
 private fun UserRow(user: WeiboUser, onClick: () -> Unit) {
     val colors = AppTheme.colors
+    val avatarOrigin = com.openweibo.app.ui.components.LocalAvatarLaunchOrigin.current
+    var avatarBounds by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .clickable {
+                avatarOrigin.record(user, avatarBounds)
+                onClick()
+            }
             .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Top
     ) {
         Avatar(
             url = user.avatarUrl,
             name = user.screenName,
-            size = 42.dp
+            size = 42.dp,
+            modifier = Modifier.onGloballyPositioned { avatarBounds = it.boundsInRoot() }
         )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
