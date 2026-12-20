@@ -57,7 +57,6 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.CircularProgressIndicator
@@ -81,7 +80,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -164,7 +162,6 @@ fun ProfileScreen(
     var postFilter by rememberSaveable { mutableStateOf(ProfilePostFilter.All) }
     var infoExpanded by rememberSaveable { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
-    var showFilterMenu by remember { mutableStateOf(false) }
 
     val filteredPosts = remember(state.posts, selectedTab, postFilter) {
         when (selectedTab) {
@@ -260,7 +257,7 @@ fun ProfileScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationBarsPadding(),
-                contentPadding = PaddingValues(bottom = 84.dp)
+                contentPadding = PaddingValues(bottom = 28.dp)
             ) {
                 item(key = "profile-banner-header", contentType = "header") {
                     ProfileHeroHeader(
@@ -517,58 +514,6 @@ fun ProfileScreen(
                 }
             }
         )
-
-        // Bottom-right filter FAB on the Posts tab (matching reference screenshot)
-        if (selectedTab == ProfileTab.Posts) {
-            val scheme = MaterialTheme.colorScheme
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(end = 18.dp, bottom = 22.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .shadow(elevation = 6.dp, shape = CircleShape)
-                        .clip(CircleShape)
-                        .background(
-                            if (colors.isDark) scheme.primaryContainer else colors.accent.copy(alpha = 0.82f)
-                        )
-                        .clickable { showFilterMenu = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Tune,
-                        contentDescription = "筛选微博",
-                        tint = if (colors.isDark) scheme.onPrimaryContainer else Color.White,
-                        modifier = Modifier.size(23.dp)
-                    )
-                }
-                DropdownMenu(
-                    expanded = showFilterMenu,
-                    onDismissRequest = { showFilterMenu = false },
-                    containerColor = colors.surface
-                ) {
-                    ProfilePostFilter.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = if (option == postFilter) "✓ ${option.label}" else option.label,
-                                    color = if (option == postFilter) colors.accent else colors.text,
-                                    fontWeight = if (option == postFilter) FontWeight.SemiBold else FontWeight.Normal,
-                                    fontSize = 14.sp
-                                )
-                            },
-                            onClick = {
-                                postFilter = option
-                                showFilterMenu = false
-                            }
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
