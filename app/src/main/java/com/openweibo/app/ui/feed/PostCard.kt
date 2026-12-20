@@ -1,9 +1,20 @@
 package com.openweibo.app.ui.feed
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +64,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -403,6 +416,9 @@ private fun ShareFooterAction(
     }
 }
 
+private const val FULLTEXT_LOADING_INLINE_ID = "__fulltext_loading__"
+private val TRAILING_FULL_TEXT_REGEX = Regex("(?:\\s*(?:\\.\\.\\.|…))?\\s*全文\\s*$")
+
 @Composable
 private fun ExpandablePostText(
     text: String,
@@ -488,42 +504,64 @@ private fun ExpandablePostText(
         }
     }
 
-    val trailingFullTextRegex = remember { Regex("(?:\\s*(?:\\.\\.\\.|…))?\\s*全文\\s*$") }
     val hasInlineFullTextMarker = remember(displayText, isLongText, isExpanded, autoExpand) {
-        !autoExpand && !isExpanded && (isLongText || trailingFullTextRegex.containsMatchIn(displayText))
+        !autoExpand && !isExpanded && (isLongText || TRAILING_FULL_TEXT_REGEX.containsMatchIn(displayText))
     }
     val renderedText = remember(displayText, hasInlineFullTextMarker, autoExpand) {
         if (hasInlineFullTextMarker || (autoExpand && fullText == null)) {
-            displayText.replace(trailingFullTextRegex, "").trimEnd()
+            displayText.replace(TRAILING_FULL_TEXT_REGEX, "").trimEnd()
         } else {
             displayText
         }
     }
     val linkColor = AppTheme.colors.accent
+    val spinnerSize = remember(fontSize) { fontSize * 0.95f }
+    val loadingInlineContent = remember(loading, linkColor, spinnerSize) {
+        if (!loading) {
+            emptyMap()
+        } else {
+            mapOf(
+                FULLTEXT_LOADING_INLINE_ID to InlineTextContent(
+                    placeholder = Placeholder(
+                        width = spinnerSize,
+                        height = spinnerSize,
+                        placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
+                    )
+                ) {
+                    CircularProgressIndicator(
+                        color = linkColor,
+                        strokeWidth = 1.6.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            )
+        }
+    }
     val inlineSuffix = remember(autoExpand, hasInlineFullTextMarker, isExpanded, isLongText, visuallyClipped, loading, loadFailed, linkColor) {
         when {
             autoExpand -> null
             hasInlineFullTextMarker -> buildAnnotatedString {
                 append("... ")
-                pushLink(
-                    androidx.compose.ui.text.LinkAnnotation.Clickable(
-                        tag = "expand-fulltext",
-                        styles = androidx.compose.ui.text.TextLinkStyles(
-                            style = SpanStyle(
-                                color = linkColor,
-                                fontWeight = FontWeight.Medium
+                if (loading) {
+                    appendInlineContent(id = FULLTEXT_LOADING_INLINE_ID, alternateText = "…")
+                    pushStyle(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))
+                    append(" 加载中")
+                    pop()
+                } else {
+                    pushLink(
+                        androidx.compose.ui.text.LinkAnnotation.Clickable(
+                            tag = "expand-fulltext",
+                            styles = androidx.compose.ui.text.TextLinkStyles(
+                                style = SpanStyle(
+                                    color = linkColor,
+                                    fontWeight = FontWeight.Medium
+                                )
                             )
-                        )
-                    ) { if (!loading) toggle() }
-                )
-                append(
-                    when {
-                        loading -> "加载中…"
-                        loadFailed -> "重试查看全文"
-                        else -> "查看全文"
-                    }
-                )
-                pop()
+                        ) { toggle() }
+                    )
+                    append(if (loadFailed) "重试查看全文" else "查看全文")
+                    pop()
+                }
             }
             isExpanded && (isLongText || visuallyClipped || fullText != null) -> buildAnnotatedString {
                 append("  ")
@@ -545,34 +583,87 @@ private fun ExpandablePostText(
         }
     }
 
-    com.openweibo.app.ui.components.WeiboRichText(
-        text = renderedText,
-        color = color,
-        fontSize = fontSize,
-        lineHeight = lineHeight,
-        accentColor = linkColor,
-        suffix = inlineSuffix,
-        onVideoLinkClick = onVideoLinkClick,
-        maxLines = if (isExpanded) Int.MAX_VALUE else collapsedMaxLines,
-        overflow = TextOverflow.Ellipsis,
-        onTextLayout = { layout ->
-            if (!isExpanded) {
-                visuallyClipped = layout.hasVisualOverflow
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+    ) {
+        com.openweibo.app.ui.components.WeiboRichText(
+            text = renderedText,
+            color = color,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            accentColor = linkColor,
+            suffix = inlineSuffix,
+            extraInlineContent = loadingInlineContent,
+            onVideoLinkClick = onVideoLinkClick,
+            maxLines = if (isExpanded) Int.MAX_VALUE else collapsedMaxLines,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { layout ->
+                if (!isExpanded) {
+                    visuallyClipped = layout.hasVisualOverflow
+                }
+            }
+        )
+
+        AnimatedVisibility(
+            visible = autoExpand && loading,
+            enter = expandVertically(tween(180)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(160)) + fadeOut(tween(140))
+        ) {
+            Row(
+                modifier = Modifier.padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(13.dp),
+                    color = linkColor,
+                    strokeWidth = 1.6.dp
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "正在加载全文…",
+                    color = linkColor,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
-    )
-    if (!autoExpand && !isExpanded && visuallyClipped) {
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = if (loading) "加载中…" else "查看全文",
-            color = linkColor,
-            fontSize = fontSize,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .clickable(enabled = !loading) { toggle() }
-                .padding(vertical = 2.dp)
-        )
+
+        if (!autoExpand && !isExpanded && visuallyClipped) {
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable(enabled = !loading) { toggle() }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(13.dp),
+                        color = linkColor,
+                        strokeWidth = 1.6.dp
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    text = when {
+                        loading -> "正在展开全文…"
+                        loadFailed -> "重试查看全文"
+                        else -> "查看全文"
+                    },
+                    color = linkColor,
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
     }
 }
 
