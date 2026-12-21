@@ -1218,5 +1218,3 @@ private fun JsonObject.boolean(vararg keys: String): Boolean {
     }
     return false
 }
-
-private fun JsonObject.hasVideoPage(): Boolean = false

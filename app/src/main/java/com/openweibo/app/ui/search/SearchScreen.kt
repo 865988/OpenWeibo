@@ -622,42 +622,6 @@ private fun ShareSearchLanding(
 }
 
 @Composable
-private fun SearchSummary(query: String, postCount: Int) {
-    val colors = AppTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .appPanel()
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(colors.success)
-        )
-        Spacer(Modifier.width(9.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            MonoLabel("NATIVE SEARCH / 微博正文", size = 8)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = query,
-                color = colors.text,
-                fontFamily = FontFamily.Default,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        MonoLabel("$postCount 条", size = 8.5)
-    }
-}
-
-@Composable
 private fun SearchFooter(state: SearchUiState, onRetry: () -> Unit) {
     val colors = AppTheme.colors
     Column(

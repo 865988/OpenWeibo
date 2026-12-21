@@ -608,16 +608,6 @@ fun FeedScreen(
     }
 }
 
-private fun subtitleFor(state: FeedUiState): String {
-    val base = "FOLLOWING / SORTED BY TIME"
-    val count = if (state.posts.isEmpty()) "" else " · ${state.posts.size} POSTS"
-    val updated = state.lastUpdated?.let {
-        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it))
-        " · UPDATED $time"
-    }.orEmpty()
-    return base + count + updated
-}
-
 @Composable
 private fun SessionExpiredBanner(message: String, onRelogin: () -> Unit) {
     val colors = AppTheme.colors
