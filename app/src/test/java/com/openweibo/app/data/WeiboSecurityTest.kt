@@ -70,6 +70,33 @@ class WeiboSecurityTest {
         assertEquals("https://weibo.com/", forwarded?.header("Referer"))
     }
 
+    @Test
+    fun mergeCookiesUpdatesRefreshedTokensAndProtectsCoreSession() {
+        val initial = "SUB=abc123; XSRF-TOKEN=old; MLOGIN=1"
+        val merged = WeiboSecurity.mergeCookies(
+            existing = initial,
+            setCookieHeaders = listOf(
+                "XSRF-TOKEN=newtok; Path=/; Secure",
+                "WEIBOCN_FROM=1110006030; Path=/",
+                "SUB=deleted; Max-Age=0; Path=/"
+            )
+        )
+        assertEquals("abc123", WeiboSecurity.extractCookieValue(merged, "SUB"))
+        assertEquals("newtok", WeiboSecurity.extractCookieValue(merged, "XSRF-TOKEN"))
+        assertEquals("1110006030", WeiboSecurity.extractCookieValue(merged, "WEIBOCN_FROM"))
+        assertEquals("1", WeiboSecurity.extractCookieValue(merged, "MLOGIN"))
+    }
+
+    @Test
+    fun stripWebViewMarkerProducesCleanChromeMobileUserAgent() {
+        val raw = "Mozilla/5.0 (Linux; Android 16; RMX3800 Build/BP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/136.0.7103.60 Mobile Safari/537.36"
+        val cleaned = WeiboSecurity.stripWebViewMarker(raw)
+        assertEquals(
+            "Mozilla/5.0 (Linux; Android 16; RMX3800 Build/BP2A) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.7103.60 Mobile Safari/537.36",
+            cleaned
+        )
+    }
+
     private fun fakeChain(request: Request, onProceed: (Request) -> Unit): Interceptor.Chain =
         object : Interceptor.Chain {
             override fun request(): Request = request

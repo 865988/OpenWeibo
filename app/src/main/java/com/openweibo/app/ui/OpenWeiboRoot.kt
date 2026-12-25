@@ -411,6 +411,29 @@ fun OpenWeiboRoot(
             deleteTarget = null
         }
 
+        var verifyingLoginExpiry by remember { mutableStateOf(false) }
+
+        fun handleLoginExpired(reason: String = "登录已过期，请重新登录") {
+            val activeSession = container.sessionManager.current ?: return
+            if (verifyingLoginExpiry) return
+            verifyingLoginExpiry = true
+            scope.launch {
+                try {
+                    val alive = container.api.isSessionAlive(activeSession)
+                    if (!alive && container.sessionManager.current?.uid == activeSession.uid) {
+                        closeOverlays()
+                        container.feedCacheStore.clearAll()
+                        container.sessionManager.clear()
+                        notify(reason, long = true)
+                    } else if (alive) {
+                        notify("微博接口临时风控波动，请稍后重试")
+                    }
+                } finally {
+                    verifyingLoginExpiry = false
+                }
+            }
+        }
+
         fun pushOverlay(target: OverlayTarget) {
             overlaySequence += 1L
             overlays.add(OverlayEntry(overlaySequence, target))
@@ -668,11 +691,9 @@ fun OpenWeiboRoot(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: AuthenticationException) {
-                    closeOverlays()
                     manageTarget = null
                     deleteTarget = null
-                    container.sessionManager.clear()
-                    notify(error.message ?: "登录状态已过期，请重新登录", long = true)
+                    handleLoginExpired(error.message ?: "登录状态已过期，请重新登录")
                 } catch (error: Exception) {
                     notify(error.message ?: "无法编辑这条微博", long = true)
                 } finally {
@@ -706,9 +727,7 @@ fun OpenWeiboRoot(
                     throw error
                 } catch (error: AuthenticationException) {
                     deleteTarget = null
-                    closeOverlays()
-                    container.sessionManager.clear()
-                    notify(error.message ?: "登录状态已过期，请重新登录", long = true)
+                    handleLoginExpired(error.message ?: "登录状态已过期，请重新登录")
                 } catch (error: Exception) {
                     deleteTarget = null
                     notify("删除失败：${error.message ?: "请重试"}", long = true)
@@ -877,10 +896,7 @@ fun OpenWeiboRoot(
                                         PostChange.LikeToggled(post.id, previousLiked, previousCount)
                                     )
                                     if (error is AuthenticationException) {
-                                        closeOverlays()
-                                        container.feedCacheStore.clearAll()
-                                        container.sessionManager.clear()
-                                        notify("登录已过期，请重新登录")
+                                        handleLoginExpired()
                                     } else {
                                         notify(error.message ?: if (like) "点赞失败" else "取消点赞失败")
                                     }
@@ -1007,10 +1023,7 @@ fun OpenWeiboRoot(
                     onManagePost = { manageTarget = it },
                     onSnackbar = { notify(it) },
                     onLoginExpired = {
-                        closeOverlays()
-                        container.feedCacheStore.clearAll()
-                        container.sessionManager.clear()
-                        notify("登录已过期，请重新登录")
+                        handleLoginExpired()
                     },
                     onLogout = {
                         closeOverlays()
@@ -1085,9 +1098,7 @@ fun OpenWeiboRoot(
                                     onManagePost = { manageTarget = it },
                                     onSnackbar = { notify(it) },
                                     onLoginExpired = {
-                                        closeOverlays()
-                                        container.sessionManager.clear()
-                                        notify("登录已过期，请重新登录")
+                                        handleLoginExpired()
                                     }
                                 )
                             }
@@ -1117,9 +1128,7 @@ fun OpenWeiboRoot(
                                     onManagePost = { manageTarget = it },
                                     onSnackbar = { notify(it) },
                                     onLoginExpired = {
-                                        closeOverlays()
-                                        container.sessionManager.clear()
-                                        notify("登录已过期，请重新登录")
+                                        handleLoginExpired()
                                     }
                                 )
                             }
@@ -1155,9 +1164,7 @@ fun OpenWeiboRoot(
                                         onManagePost = { manageTarget = it },
                                         onSnackbar = { notify(it) },
                                         onLoginExpired = {
-                                            closeOverlays()
-                                            container.sessionManager.clear()
-                                            notify("登录已过期，请重新登录")
+                                            handleLoginExpired()
                                         }
                                     )
                                 }
@@ -1208,9 +1215,7 @@ fun OpenWeiboRoot(
                                         },
                                         onSnackbar = { notify(it) },
                                         onLoginExpired = {
-                                            closeOverlays()
-                                            container.sessionManager.clear()
-                                            notify("登录已过期，请重新登录")
+                                            handleLoginExpired()
                                         },
                                         hideHeaderAvatar = hideHeaderAvatar,
                                         onAvatarBoundsChanged = { targetAvatarBounds = it }
@@ -1234,9 +1239,7 @@ fun OpenWeiboRoot(
                                     onClose = { popOverlay(entry.id) },
                                     onOpenUser = ::openProfile,
                                     onLoginExpired = {
-                                        closeOverlays()
-                                        container.sessionManager.clear()
-                                        notify("登录已过期，请重新登录")
+                                        handleLoginExpired()
                                     },
                                     targetName = targetUser.screenName,
                                     isSelf = isSelf
@@ -1260,9 +1263,7 @@ fun OpenWeiboRoot(
                                     onClose = { popOverlay(entry.id) },
                                     onOpenUser = ::openProfile,
                                     onLoginExpired = {
-                                        closeOverlays()
-                                        container.sessionManager.clear()
-                                        notify("登录已过期，请重新登录")
+                                        handleLoginExpired()
                                     },
                                     mode = FollowersMode.Following,
                                     targetName = targetUser.screenName,
@@ -1312,9 +1313,7 @@ fun OpenWeiboRoot(
                                         notify("发布成功，正在刷新时间线", long = true)
                                     },
                                     onLoginExpired = {
-                                        closeOverlays()
-                                        container.sessionManager.clear()
-                                        notify("登录已过期，请重新登录")
+                                        handleLoginExpired()
                                     }
                                 )
                             }
@@ -1330,9 +1329,7 @@ fun OpenWeiboRoot(
                                     onClose = { popOverlay(entry.id) },
                                     onPublished = {},
                                     onLoginExpired = {
-                                        closeOverlays()
-                                        container.sessionManager.clear()
-                                        notify("登录已过期，请重新登录")
+                                        handleLoginExpired()
                                     },
                                     onEdited = { content ->
                                         popOverlay(entry.id)
@@ -1431,10 +1428,7 @@ fun OpenWeiboRoot(
                                 container.postChanges.tryEmit(
                                     PostChange.FavoriteToggled(post.id, !nextFav)
                                 )
-                                closeOverlays()
-                                container.feedCacheStore.clearAll()
-                                container.sessionManager.clear()
-                                notify("登录已过期，请重新登录")
+                                handleLoginExpired()
                             } catch (error: Exception) {
                                 container.postChanges.tryEmit(
                                     PostChange.FavoriteToggled(post.id, !nextFav)
@@ -1495,10 +1489,7 @@ fun OpenWeiboRoot(
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (error: AuthenticationException) {
-                                closeOverlays()
-                                container.feedCacheStore.clearAll()
-                                container.sessionManager.clear()
-                                notify("登录已过期，请重新登录")
+                                handleLoginExpired()
                             } catch (error: Exception) {
                                 notify(error.message ?: "取消关注失败，请重试")
                             }
@@ -1550,10 +1541,7 @@ fun OpenWeiboRoot(
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (error: AuthenticationException) {
-                                closeOverlays()
-                                container.feedCacheStore.clearAll()
-                                container.sessionManager.clear()
-                                notify("登录已过期，请重新登录")
+                                handleLoginExpired()
                             } catch (error: Exception) {
                                 notify(error.message ?: "快转失败，请重试")
                             }
@@ -1629,10 +1617,7 @@ fun OpenWeiboRoot(
                                 throw error
                             } catch (error: AuthenticationException) {
                                 repostSheetTarget = null
-                                closeOverlays()
-                                container.feedCacheStore.clearAll()
-                                container.sessionManager.clear()
-                                notify("登录已过期，请重新登录")
+                                handleLoginExpired()
                             } catch (error: Exception) {
                                 notify(error.message ?: "转发失败，请重试")
                             } finally {

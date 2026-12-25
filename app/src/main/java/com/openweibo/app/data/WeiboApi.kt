@@ -39,7 +39,9 @@ class WeiboApiException(
 class WeiboApi(
     private val client: OkHttpClient = defaultClient(),
     private val contentResolver: ContentResolver? = null,
-    private val desktopCookieProvider: () -> String = { "" }
+    private val desktopCookieProvider: () -> String = { "" },
+    private val mobileUserAgent: String = WeiboSecurity.FALLBACK_MOBILE_USER_AGENT,
+    private val onCookiesReceived: ((host: String, setCookies: List<String>) -> Unit)? = null
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -51,6 +53,28 @@ class WeiboApi(
         .writeTimeout(300, TimeUnit.SECONDS)
         .callTimeout(0, TimeUnit.SECONDS)
         .build()
+
+    /**
+     * Verifies whether the current mobile session is genuinely logged out via `/api/config`.
+     * Returns `false` only when Weibo confirms `login == false` or rejects auth; returns `true`
+     * on transient network/5xx glitches so single-endpoint hiccups never falsely wipe a live session.
+     */
+    suspend fun isSessionAlive(session: Session): Boolean = withContext(Dispatchers.IO) {
+        val cookies = runCatching { sanitizeCookies(session.cookies) }.getOrNull() ?: return@withContext false
+        try {
+            val configRoot = executeMobileJson(
+                "/api/config",
+                cookies = cookies,
+                extraCookies = null
+            )
+            val data = configRoot.asObject()?.get("data").asObject() ?: return@withContext true
+            data["login"].asBool() || data.stringValue("login").equals("true", ignoreCase = true)
+        } catch (_: AuthenticationException) {
+            false
+        } catch (_: Exception) {
+            true
+        }
+    }
 
     suspend fun validateLogin(
         rawCookies: String,
@@ -334,7 +358,7 @@ class WeiboApi(
             val request = Request.Builder()
                 .url(normalized)
                 .head()
-                .header("User-Agent", MOBILE_USER_AGENT)
+                .header("User-Agent", mobileUserAgent)
                 .build()
             client.newCall(request).execute().use { response ->
                 response.request.url.toString()
@@ -838,7 +862,7 @@ class WeiboApi(
         val request = Request.Builder()
             .url("https://m.weibo.cn/api/statuses/uploadPic")
             .post(body)
-            .header("User-Agent", MOBILE_USER_AGENT)
+            .header("User-Agent", mobileUserAgent)
             .header("Accept", "application/json, text/plain, */*")
             .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
             .header("Referer", "https://m.weibo.cn/compose/")
@@ -1487,7 +1511,7 @@ class WeiboApi(
         val request = Request.Builder()
             .url(url)
             .post(body)
-            .header("User-Agent", MOBILE_USER_AGENT)
+            .header("User-Agent", mobileUserAgent)
             .header("Accept", "application/json, text/plain, */*")
             .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
             .header("Referer", referer)
@@ -1563,7 +1587,7 @@ class WeiboApi(
         val requestBuilder = Request.Builder()
             .url(url)
             .get()
-            .header("User-Agent", MOBILE_USER_AGENT)
+            .header("User-Agent", mobileUserAgent)
             .header("Accept", "application/json, text/plain, */*")
             .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
             .header("Referer", "https://m.weibo.cn/")
@@ -1587,15 +1611,15 @@ class WeiboApi(
     }
 
     private fun executeDesktopJson(url: String, cookies: String = ""): JsonElement {
+        val cleanCookies = if (cookies.isBlank()) "" else sanitizeCookies(cookies)
         val builder = Request.Builder()
             .url(url)
             .get()
-            .header("User-Agent", DESKTOP_USER_AGENT)
+            .header("User-Agent", if (cleanCookies.isNotBlank()) mobileUserAgent else DESKTOP_USER_AGENT)
             .header("Accept", "application/json, text/plain, */*")
             .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
             .header("Referer", "https://weibo.com/")
             .header("X-Requested-With", "XMLHttpRequest")
-        val cleanCookies = sanitizeCookies(cookies)
         if (cleanCookies.isNotBlank()) {
             builder.header("Cookie", cleanCookies)
         }
@@ -1609,6 +1633,10 @@ class WeiboApi(
             throw WeiboApiException(-1, networkMessage(error), error)
         }
         response.use {
+            val setCookies = it.headers("Set-Cookie")
+            if (setCookies.isNotEmpty() && WeiboSecurity.isTrustedWeiboCookieUrl(it.request.url)) {
+                onCookiesReceived?.invoke(it.request.url.host, setCookies)
+            }
             return parseResponse(it)
         }
     }
@@ -1673,9 +1701,6 @@ class WeiboApi(
     }
 
     companion object {
-        private const val MOBILE_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
         private const val DESKTOP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"

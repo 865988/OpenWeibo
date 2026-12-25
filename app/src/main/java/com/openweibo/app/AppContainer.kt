@@ -41,6 +41,10 @@ class AppContainer(context: Context) {
         contentResolver = appContext.contentResolver,
         desktopCookieProvider = {
             android.webkit.CookieManager.getInstance().getCookie("https://weibo.com/").orEmpty()
+        },
+        mobileUserAgent = com.openweibo.app.data.WeiboSecurity.resolveDefaultMobileUserAgent(appContext),
+        onCookiesReceived = { host, setCookies ->
+            sessionManager.mergeSetCookies(host, setCookies)
         }
     )
     val imageSaver = ImageSaver(appContext)

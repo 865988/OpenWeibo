@@ -169,7 +169,7 @@ fun LoginScreen(
     LaunchedEffect(autoCheckToken) {
         if (autoCheckToken <= 0) return@LaunchedEffect
         lastFailedCookies = null
-        delay(450)
+        delay(650)
         verifyLogin(manualRetry = false, silentBackground = false)
     }
 
@@ -583,9 +583,10 @@ private fun LoginWebView(
                     allowContentAccess = false
                     mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     mediaPlaybackRequiresUserGesture = true
-                    userAgentString =
-                        "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 " +
-                            "(KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
+                    val nativeUa = WeiboSecurity.stripWebViewMarker(userAgentString.orEmpty())
+                    if (nativeUa.isNotBlank()) {
+                        userAgentString = nativeUa
+                    }
                 }
                 cookieManager.setAcceptCookie(true)
                 cookieManager.setAcceptThirdPartyCookies(this, true)

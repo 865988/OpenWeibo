@@ -111,6 +111,7 @@ class SessionStore(context: Context) {
 
 class SessionManager(private val store: SessionStore) {
 
+    private val lock = Any()
     private val _session = kotlinx.coroutines.flow.MutableStateFlow(store.load())
     val session: kotlinx.coroutines.flow.StateFlow<Session?> = _session
 
@@ -118,13 +119,46 @@ class SessionManager(private val store: SessionStore) {
         get() = _session.value
 
     fun set(session: Session) {
-        store.save(session)
-        _session.value = session
+        synchronized(lock) {
+            store.save(session)
+            _session.value = session
+        }
+    }
+
+    fun mergeSetCookies(host: String, setCookies: List<String>) {
+        if (setCookies.isEmpty()) return
+        val normalizedHost = host.trim().lowercase(java.util.Locale.US)
+        synchronized(lock) {
+            val active = _session.value ?: return
+            val updated = when {
+                normalizedHost == "weibo.cn" || normalizedHost.endsWith(".weibo.cn") -> {
+                    val mergedMobile = WeiboSecurity.mergeCookies(active.cookies, setCookies)
+                    val freshXsrf = WeiboSecurity.extractCookieValue(mergedMobile, "XSRF-TOKEN")
+                    val nextXsrf = freshXsrf.ifBlank { active.xsrfToken }
+                    if (mergedMobile == active.cookies && nextXsrf == active.xsrfToken) {
+                        return
+                    }
+                    active.copy(cookies = mergedMobile, xsrfToken = nextXsrf)
+                }
+                normalizedHost == "weibo.com" || normalizedHost.endsWith(".weibo.com") -> {
+                    val mergedDesktop = WeiboSecurity.mergeCookies(active.desktopCookies, setCookies)
+                    if (mergedDesktop == active.desktopCookies) {
+                        return
+                    }
+                    active.copy(desktopCookies = mergedDesktop)
+                }
+                else -> return
+            }
+            store.save(updated)
+            _session.value = updated
+        }
     }
 
     fun clear() {
-        store.clear()
-        WeiboSecurity.clearWebViewSession()
-        _session.value = null
+        synchronized(lock) {
+            store.clear()
+            WeiboSecurity.clearWebViewSession()
+            _session.value = null
+        }
     }
 }
