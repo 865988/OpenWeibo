@@ -172,6 +172,19 @@ fun IconAction(
 }
 
 @Composable
+fun appSwitchColors(): androidx.compose.material3.SwitchColors {
+    val colors = AppTheme.colors
+    return androidx.compose.material3.SwitchDefaults.colors(
+        checkedThumbColor = colors.onAccent,
+        checkedTrackColor = colors.accent,
+        checkedBorderColor = colors.accent,
+        uncheckedThumbColor = if (colors.isDark) Color(0xFFB5BFCE) else Color(0xFF667180),
+        uncheckedTrackColor = if (colors.isDark) colors.surfaceRaised else Color(0xFFE4E8EF),
+        uncheckedBorderColor = if (colors.isDark) Color(0xFF818C9C) else Color(0xFF8B95A3)
+    )
+}
+
+@Composable
 fun MinimalSwitch(
     checked: Boolean,
     onChange: (Boolean) -> Unit,
@@ -180,7 +193,8 @@ fun MinimalSwitch(
     Switch(
         checked = checked,
         onCheckedChange = onChange,
-        enabled = enabled
+        enabled = enabled,
+        colors = appSwitchColors()
     )
 }
 

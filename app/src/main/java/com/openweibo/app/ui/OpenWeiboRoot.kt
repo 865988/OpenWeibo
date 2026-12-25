@@ -2240,7 +2240,8 @@ private fun ShareDrawerContent(
                 )
                 Switch(
                     checked = darkTheme,
-                    onCheckedChange = onToggleDarkTheme
+                    onCheckedChange = onToggleDarkTheme,
+                    colors = com.openweibo.app.ui.components.appSwitchColors()
                 )
             }
 

@@ -228,7 +228,8 @@ fun AccountScreen(
                         trailing = {
                             androidx.compose.material3.Switch(
                                 checked = refreshSoundEnabled,
-                                onCheckedChange = onRefreshSoundChange
+                                onCheckedChange = onRefreshSoundChange,
+                                colors = com.openweibo.app.ui.components.appSwitchColors()
                             )
                         }
                     )
