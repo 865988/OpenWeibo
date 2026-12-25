@@ -269,6 +269,7 @@ fun OpenWeiboRoot(
     ) {
         val colors = AppTheme.colors
         val session by container.sessionManager.session.collectAsStateWithLifecycle()
+        val sessionGeneration by container.sessionManager.sessionGeneration.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
 
@@ -756,7 +757,7 @@ fun OpenWeiboRoot(
             notify("微博已更新", long = true)
         }
 
-        LaunchedEffect(incomingWeiboUrl, session) {
+        LaunchedEffect(incomingWeiboUrl, session?.uid) {
             val rawUrl = incomingWeiboUrl?.trim().orEmpty()
             val activeSession = session
             if (rawUrl.isBlank() || activeSession == null) return@LaunchedEffect
@@ -997,7 +998,7 @@ fun OpenWeiboRoot(
                         }
                     }
                 ) {
-                val sessionKey = "${currentSession.uid}-${currentSession.cookies.hashCode()}"
+                val sessionKey = "${currentSession.uid}-$sessionGeneration"
                 MainScaffold(
                     container = container,
                     session = currentSession,
@@ -1820,7 +1821,8 @@ private fun MainScaffold(
     var tab by rememberSaveable { mutableStateOf(MainTab.Timeline) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
-    val sessionKey = session.uid + "-" + session.cookies.hashCode()
+    val sessionGeneration by container.sessionManager.sessionGeneration.collectAsStateWithLifecycle()
+    val sessionKey = "${session.uid}-$sessionGeneration"
     val feedViewModel: FeedViewModel = viewModel(
         key = "feed-$sessionKey",
         factory = FeedViewModel.factory(container)

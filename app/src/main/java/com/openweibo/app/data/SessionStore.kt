@@ -114,6 +114,9 @@ class SessionManager(private val store: SessionStore) {
     private val lock = Any()
     private val _session = kotlinx.coroutines.flow.MutableStateFlow(store.load())
     val session: kotlinx.coroutines.flow.StateFlow<Session?> = _session
+    private val _sessionGeneration = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    /** Increments only on explicit login/logout, never on background Set-Cookie refreshes. */
+    val sessionGeneration: kotlinx.coroutines.flow.StateFlow<Long> = _sessionGeneration
 
     val current: Session?
         get() = _session.value
@@ -121,6 +124,7 @@ class SessionManager(private val store: SessionStore) {
     fun set(session: Session) {
         synchronized(lock) {
             store.save(session)
+            _sessionGeneration.value += 1L
             _session.value = session
         }
     }
@@ -158,6 +162,7 @@ class SessionManager(private val store: SessionStore) {
         synchronized(lock) {
             store.clear()
             WeiboSecurity.clearWebViewSession()
+            _sessionGeneration.value += 1L
             _session.value = null
         }
     }
