@@ -95,6 +95,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -105,19 +107,20 @@ import com.openweibo.app.data.ScopedCookieHttpDataSource
 import com.openweibo.app.data.TimeUtils
 import com.openweibo.app.data.VideoPreview
 import com.openweibo.app.data.VideoStream
+import com.openweibo.app.data.WeiboSecurity
 import com.openweibo.app.ui.components.IconAction
 import com.openweibo.app.ui.components.MonoLabel
 import com.openweibo.app.ui.components.OutlineButton
+import com.openweibo.app.ui.theme.AppTheme
 import com.openweibo.app.ui.theme.monoStyle
 import kotlinx.coroutines.delay
+import okhttp3.OkHttpClient
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private const val VIDEO_USER_AGENT =
-    "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
-
 private val PLAYBACK_SPEEDS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+private val PlayerGlassBg = Color(0xFF14161A).copy(alpha = 0.62f)
+private val PlayerGlassBorder = Color.White.copy(alpha = 0.16f)
 
 private enum class GestureDragMode {
     None,
@@ -129,7 +132,8 @@ private enum class GestureDragMode {
 private data class GestureHudState(
     val icon: ImageVector,
     val label: String,
-    val detail: String = ""
+    val detail: String = "",
+    val progress: Float? = null
 )
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -149,7 +153,10 @@ fun VideoPlayerScreen(
     downloadProgress: Float = -1f,
     inPipMode: Boolean = false,
     onDownload: (VideoStream) -> Unit = {},
-    onSnackbar: (String) -> Unit = {}
+    onSnackbar: (String) -> Unit = {},
+    httpClient: OkHttpClient? = null,
+    videoCache: SimpleCache? = null,
+    userAgent: String = ""
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -157,6 +164,9 @@ fun VideoPlayerScreen(
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val effectiveUserAgent = remember(context, userAgent) {
+        userAgent.ifBlank { WeiboSecurity.resolveDefaultMobileUserAgent(context) }
+    }
 
     var streamIndex by remember(video) { mutableIntStateOf(0) }
     var retryToken by remember(video) { mutableIntStateOf(0) }
@@ -171,6 +181,7 @@ fun VideoPlayerScreen(
     var dragging by remember(video) { mutableStateOf(false) }
     var seekPosition by remember(video) { mutableFloatStateOf(0f) }
     var positionMs by remember(video) { mutableLongStateOf(0L) }
+    var bufferedPositionMs by remember(video) { mutableLongStateOf(0L) }
     var durationMs by remember(video) { mutableLongStateOf(0L) }
     var playbackSpeed by remember(video) { mutableFloatStateOf(1.0f) }
     var longPressBoost by remember(video) { mutableStateOf(false) }
@@ -183,19 +194,35 @@ fun VideoPlayerScreen(
     val currentStream = video.streams.getOrNull(streamIndex)
 
     val exoPlayer = remember(video) {
-        val dataSourceFactory = ScopedCookieHttpDataSource.Factory(
-            userAgent = VIDEO_USER_AGENT,
-            cookies = cookies
-        )
-        // Fast-start load control: start playback after 600ms buffered (instead of 2500ms default)
-        // and recover from seek/rebuffer after 1200ms (instead of 5000ms default).
+        val upstreamFactory = if (httpClient != null) {
+            ScopedCookieHttpDataSource.Factory(
+                userAgent = effectiveUserAgent,
+                cookies = cookies,
+                client = httpClient
+            )
+        } else {
+            ScopedCookieHttpDataSource.Factory(
+                userAgent = effectiveUserAgent,
+                cookies = cookies
+            )
+        }
+        val dataSourceFactory = if (videoCache != null) {
+            CacheDataSource.Factory()
+                .setCache(videoCache)
+                .setUpstreamDataSourceFactory(upstreamFactory)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        } else {
+            upstreamFactory
+        }
+        // Fast-start load control: start playback after 350ms buffered and recover quickly from seek/rebuffer.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 15_000,
                 /* maxBufferMs = */ 45_000,
-                /* bufferForPlaybackMs = */ 600,
-                /* bufferForPlaybackAfterRebufferMs = */ 1_200
+                /* bufferForPlaybackMs = */ 350,
+                /* bufferForPlaybackAfterRebufferMs = */ 900
             )
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
@@ -366,6 +393,7 @@ fun VideoPlayerScreen(
         while (true) {
             if (!dragging) {
                 positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                bufferedPositionMs = exoPlayer.bufferedPosition.coerceAtLeast(positionMs)
                 val playerDuration = exoPlayer.duration
                 durationMs = if (playerDuration > 0L) {
                     playerDuration
@@ -373,7 +401,7 @@ fun VideoPlayerScreen(
                     video.durationSeconds * 1000L
                 }
             }
-            delay(300)
+            delay(250)
         }
     }
 
@@ -542,7 +570,8 @@ fun VideoPlayerScreen(
                                         act.window.attributes = lp
                                         gestureHud = GestureHudState(
                                             icon = Icons.Outlined.Brightness6,
-                                            label = "亮度 ${(currentBrightness * 100).roundToInt()}%"
+                                            label = "亮度 ${(currentBrightness * 100).roundToInt()}%",
+                                            progress = currentBrightness
                                         )
                                     }
                                 }
@@ -559,14 +588,16 @@ fun VideoPlayerScreen(
                                             muted = false
                                             exoPlayer.volume = 1f
                                         }
-                                        val pct = ((targetInt.toFloat() / maxVol) * 100).roundToInt()
+                                        val frac = (targetInt.toFloat() / maxVol).coerceIn(0f, 1f)
+                                        val pct = (frac * 100).roundToInt()
                                         gestureHud = GestureHudState(
                                             icon = if (targetInt == 0) {
                                                 Icons.AutoMirrored.Outlined.VolumeOff
                                             } else {
                                                 Icons.AutoMirrored.Outlined.VolumeUp
                                             },
-                                            label = "音量 $pct%"
+                                            label = "音量 $pct%",
+                                            progress = frac
                                         )
                                     }
                                 }
@@ -623,13 +654,14 @@ fun VideoPlayerScreen(
 
         // Gesture HUD (Seek / Brightness / Volume)
         gestureHud?.let { hud ->
+            val accent = AppTheme.colors.accent
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.Black.copy(alpha = 0.72f))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(PlayerGlassBg)
+                    .border(0.8.dp, PlayerGlassBorder, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 22.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(
@@ -638,19 +670,38 @@ fun VideoPlayerScreen(
                     tint = Color.White,
                     modifier = Modifier.size(26.dp)
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(7.dp))
                 Text(
                     text = hud.label,
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+                hud.progress?.let { frac ->
+                    Spacer(Modifier.height(9.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(116.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.22f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(frac.coerceIn(0f, 1f))
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(accent)
+                        )
+                    }
+                }
                 if (hud.detail.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = hud.detail,
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 12.sp
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }
@@ -663,15 +714,15 @@ fun VideoPlayerScreen(
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(top = 56.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.68f))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .background(PlayerGlassBg)
+                    .border(0.8.dp, PlayerGlassBorder, CircleShape)
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(12.dp),
-                    color = Color.White.copy(alpha = 0.85f),
-                    strokeWidth = 1.4.dp
+                    color = Color.White.copy(alpha = 0.9f),
+                    strokeWidth = 1.5.dp
                 )
                 Spacer(Modifier.width(7.dp))
                 Text(
@@ -680,8 +731,33 @@ fun VideoPlayerScreen(
                     } else {
                         "正在下载视频"
                     },
-                    color = Color.White.copy(alpha = 0.88f),
-                    style = monoStyle(8.5, letterSpacing = 0.4)
+                    color = Color.White.copy(alpha = 0.92f),
+                    style = monoStyle(9.5, letterSpacing = 0.4)
+                )
+            }
+        }
+
+        // Centered frosted Play/Pause button when controls are visible
+        AnimatedVisibility(
+            visible = controlsVisible && !buffering && errorMessage == null && gestureHud == null && !longPressBoost && !inPipMode,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .background(PlayerGlassBg)
+                    .border(1.dp, PlayerGlassBorder, CircleShape)
+                    .clickable(onClick = ::togglePlayPause),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (playing && !ended) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                    contentDescription = if (playing) "暂停" else "播放",
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp)
                 )
             }
         }
@@ -690,15 +766,16 @@ fun VideoPlayerScreen(
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .size(48.dp)
+                    .size(54.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.56f)),
+                    .background(PlayerGlassBg)
+                    .border(0.8.dp, PlayerGlassBorder, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    color = Color.White.copy(alpha = 0.88f),
-                    strokeWidth = 2.dp
+                    modifier = Modifier.size(24.dp),
+                    color = Color.White.copy(alpha = 0.92f),
+                    strokeWidth = 2.2.dp
                 )
             }
         }
@@ -873,21 +950,38 @@ fun VideoPlayerScreen(
                     .then(if (isLandscape) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars))
                     .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 14.dp)
             ) {
+                val accent = AppTheme.colors.accent
                 val max = durationMs.coerceAtLeast(1L).toFloat()
                 val current = if (dragging) {
                     seekPosition
                 } else {
                     positionMs.toFloat().coerceIn(0f, max)
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                val bufferedFraction = (bufferedPositionMs.toFloat() / max).coerceIn(0f, 1f)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(34.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    MonoLabel(
-                        text = TimeUtils.formatPlaybackPosition(current.toLong()),
-                        color = Color.White.copy(alpha = 0.82f),
-                        size = 9.5
-                    )
+                    // Buffered progress indicator behind the interactive slider track
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
+                            .height(3.5.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(bufferedFraction)
+                                .height(3.5.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.36f))
+                        )
+                    }
                     Slider(
                         value = current,
                         onValueChange = { value ->
@@ -904,21 +998,16 @@ fun VideoPlayerScreen(
                         valueRange = 0f..max,
                         colors = SliderDefaults.colors(
                             thumbColor = Color.White,
-                            activeTrackColor = Color.White.copy(alpha = 0.9f),
-                            inactiveTrackColor = Color.White.copy(alpha = 0.22f),
+                            activeTrackColor = accent,
+                            inactiveTrackColor = Color.Transparent,
                             activeTickColor = Color.Transparent,
                             inactiveTickColor = Color.Transparent
                         ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 8.dp)
-                    )
-                    MonoLabel(
-                        text = TimeUtils.formatPlaybackPosition(durationMs),
-                        color = Color.White.copy(alpha = 0.6f),
-                        size = 9.5
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
+
+                Spacer(Modifier.height(4.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -926,10 +1015,10 @@ fun VideoPlayerScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                            .background(PlayerGlassBg)
+                            .border(0.8.dp, PlayerGlassBorder, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         IconAction(
@@ -941,29 +1030,35 @@ fun VideoPlayerScreen(
                             contentDescription = if (playing) "暂停" else "播放",
                             onClick = ::togglePlayPause,
                             tint = Color.White,
-                            iconSize = 22.dp
+                            iconSize = 21.dp
                         )
                     }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "${TimeUtils.formatPlaybackPosition(current.toLong())} / ${TimeUtils.formatPlaybackPosition(durationMs)}",
+                        color = Color.White.copy(alpha = 0.88f),
+                        style = monoStyle(11.5, FontWeight.Medium, letterSpacing = 0.3)
+                    )
                     Spacer(Modifier.weight(1f))
 
                     // Playback speed pill
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(Color.White.copy(alpha = 0.10f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(7.dp))
+                            .clip(CircleShape)
+                            .background(PlayerGlassBg)
+                            .border(0.8.dp, PlayerGlassBorder, CircleShape)
                             .clickable {
                                 interactionTick += 1
                                 showQualityPicker = false
                                 showDownloadPicker = false
                                 showSpeedPicker = true
                             }
-                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = if (playbackSpeed == 1.0f) "倍速" else "${playbackSpeed}x",
-                            color = Color.White.copy(alpha = 0.9f),
-                            style = monoStyle(10, letterSpacing = 0.4)
+                            color = Color.White.copy(alpha = 0.94f),
+                            style = monoStyle(11, FontWeight.Medium, letterSpacing = 0.3)
                         )
                     }
 
@@ -971,22 +1066,22 @@ fun VideoPlayerScreen(
                         Spacer(Modifier.width(8.dp))
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(Color.White.copy(alpha = 0.10f))
-                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(7.dp))
+                                .clip(CircleShape)
+                                .background(PlayerGlassBg)
+                                .border(0.8.dp, PlayerGlassBorder, CircleShape)
                                 .clickable {
                                     interactionTick += 1
                                     showSpeedPicker = false
                                     showDownloadPicker = false
                                     showQualityPicker = true
                                 }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = currentStream?.displayLabel ?: "AUTO",
-                                color = Color.White.copy(alpha = 0.9f),
-                                style = monoStyle(10, letterSpacing = 0.4)
+                                color = Color.White.copy(alpha = 0.94f),
+                                style = monoStyle(11, FontWeight.Medium, letterSpacing = 0.3)
                             )
                             Spacer(Modifier.width(4.dp))
                             Icon(

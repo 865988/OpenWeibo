@@ -25,6 +25,11 @@ import com.openweibo.app.data.WeiboApi
 import com.openweibo.app.data.WeiboChatApi
 import com.openweibo.app.data.WeiboNotificationApi
 import com.openweibo.app.data.WeiboParser
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import com.openweibo.app.data.WeiboSecurity
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.Json
 import okhttp3.ConnectionPool
@@ -32,8 +37,10 @@ import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
+@androidx.annotation.OptIn(UnstableApi::class)
 class AppContainer(context: Context) {
     val appContext = context.applicationContext
+    val mobileUserAgent: String = WeiboSecurity.resolveDefaultMobileUserAgent(appContext)
     val sessionManager = SessionManager(SessionStore(appContext))
     val settingsStore = SettingsStore(appContext)
     val postChanges = MutableSharedFlow<PostChange>(extraBufferCapacity = 16)
@@ -42,11 +49,31 @@ class AppContainer(context: Context) {
         desktopCookieProvider = {
             android.webkit.CookieManager.getInstance().getCookie("https://weibo.com/").orEmpty()
         },
-        mobileUserAgent = com.openweibo.app.data.WeiboSecurity.resolveDefaultMobileUserAgent(appContext),
+        mobileUserAgent = mobileUserAgent,
         onCookiesReceived = { host, setCookies ->
             sessionManager.mergeSetCookies(host, setCookies)
         }
     )
+    /** Shared OkHttpClient for Media3 video playback so connections & TLS sessions are reused. */
+    val videoHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(false)
+        .addNetworkInterceptor(WeiboSecurity.credentialScopingNetworkInterceptor())
+        .build()
+
+    /** Shared 150 MB LRU disk cache for instant video seek & replay. */
+    val videoCache: SimpleCache by lazy {
+        val dir = appContext.cacheDir.resolve("video_cache").apply { mkdirs() }
+        SimpleCache(
+            dir,
+            LeastRecentlyUsedCacheEvictor(150L * 1024L * 1024L),
+            StandaloneDatabaseProvider(appContext)
+        )
+    }
+
     val imageSaver = ImageSaver(appContext)
     val videoSaver = VideoSaver(appContext)
     val mediaSharer = MediaSharer(appContext)
@@ -68,6 +95,7 @@ class AppContainer(context: Context) {
     )
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
 class OpenWeiboApp : Application(), SingletonImageLoader.Factory {
     lateinit var container: AppContainer
         private set
@@ -78,21 +106,37 @@ class OpenWeiboApp : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
+        val ua = if (::container.isInitialized) {
+            container.mobileUserAgent
+        } else {
+            WeiboSecurity.resolveDefaultMobileUserAgent(this)
+        }
         val imageHttpClient = OkHttpClient.Builder()
             .dispatcher(
                 Dispatcher().apply {
-                    maxRequests = 64
-                    maxRequestsPerHost = 12
+                    maxRequests = 80
+                    maxRequestsPerHost = 24
                 }
             )
-            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
-            .connectTimeout(12, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+            .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .followSslRedirects(false)
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val builder = req.newBuilder()
+                if (req.header("Referer") == null && WeiboSecurity.isTrustedWeiboCookieUrl(req.url)) {
+                    builder.header("Referer", "https://weibo.com/")
+                }
+                if (req.header("User-Agent") == null) {
+                    builder.header("User-Agent", ua)
+                }
+                chain.proceed(builder.build())
+            }
             .build()
 
         return ImageLoader.Builder(context)
-            .crossfade(120)
+            .crossfade(false)
             .memoryCache {
                 MemoryCache.Builder()
                     .maxSizePercent(context, 0.25)
@@ -101,7 +145,7 @@ class OpenWeiboApp : Application(), SingletonImageLoader.Factory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(250L * 1024L * 1024L)
+                    .maxSizeBytes(300L * 1024L * 1024L)
                     .build()
             }
             .components {

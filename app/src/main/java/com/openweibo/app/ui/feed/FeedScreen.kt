@@ -242,6 +242,40 @@ fun FeedScreen(
             }
     }
 
+    // Predictive prefetch: warm up avatars and thumbnails for the next 3 upcoming posts.
+    val prefetchContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(listState, visiblePosts) {
+        val loader = coil3.SingletonImageLoader.get(prefetchContext)
+        val prefetched = HashSet<String>(64)
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .distinctUntilChanged()
+            .collect { lastVisible ->
+                if (lastVisible < 0 || visiblePosts.isEmpty()) return@collect
+                val start = (lastVisible + 1).coerceAtMost(visiblePosts.size)
+                val end = (lastVisible + 4).coerceAtMost(visiblePosts.size)
+                for (i in start until end) {
+                    val post = visiblePosts[i]
+                    val urls = buildList {
+                        if (post.user.avatarUrl.isNotBlank()) add(post.user.avatarUrl)
+                        post.images.take(4).forEach { img ->
+                            val url = img.thumbnailUrl.ifBlank { img.viewerUrl }
+                            if (url.isNotBlank()) add(url)
+                        }
+                        post.video?.coverUrl?.takeIf { it.isNotBlank() }?.let(::add)
+                    }
+                    urls.forEach { url ->
+                        if (prefetched.add(url)) {
+                            loader.enqueue(
+                                coil3.request.ImageRequest.Builder(prefetchContext)
+                                    .data(url)
+                                    .build()
+                            )
+                        }
+                    }
+                }
+            }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier

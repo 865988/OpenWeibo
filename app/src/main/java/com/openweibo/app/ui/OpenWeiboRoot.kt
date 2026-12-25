@@ -343,7 +343,7 @@ fun OpenWeiboRoot(
                     runCatching {
                         val skipName = coilCacheDir?.name ?: "image_cache"
                         container.appContext.cacheDir.listFiles()?.forEach { child ->
-                            if (child.name != skipName) {
+                            if (child.name != skipName && child.name != "video_cache") {
                                 child.deleteRecursively()
                             }
                         }
@@ -1371,7 +1371,10 @@ fun OpenWeiboRoot(
                             performVideoSave(target.title, target.cookies, stream)
                         },
                         onSnackbar = { notify(it) },
-                        onClose = { videoTarget = null }
+                        onClose = { videoTarget = null },
+                        httpClient = container.videoHttpClient,
+                        videoCache = container.videoCache,
+                        userAgent = container.mobileUserAgent
                     )
                 }
                 }

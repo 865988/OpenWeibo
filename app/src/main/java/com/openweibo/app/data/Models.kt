@@ -57,6 +57,24 @@ data class WeiboImage(
     val isLivePhoto: Boolean
         get() = livePhotoUrl.isNotBlank()
 
+    /**
+     * Fast high-definition URL for the full-screen image viewer (2048px wide on Sina CDN),
+     * typically 3-5x smaller and faster than `/large/` while visually identical on phone screens.
+     * Animated GIFs always use [originalUrl].
+     */
+    val viewerUrl: String
+        get() {
+            if (isGif || originalUrl.isBlank()) return originalUrl
+            return if (originalUrl.contains("sinaimg.cn/large/", ignoreCase = true)) {
+                originalUrl.replaceFirst("/large/", "/mw2048/", ignoreCase = true)
+            } else {
+                originalUrl
+            }
+        }
+
+    val hasDistinctOriginal: Boolean
+        get() = !isGif && viewerUrl != originalUrl
+
     val aspectRatio: Float
         get() {
             if (width <= 0 || height <= 0) return 4f / 3f
