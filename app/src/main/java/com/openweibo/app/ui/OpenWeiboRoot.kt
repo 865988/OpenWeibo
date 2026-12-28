@@ -2277,13 +2277,6 @@ private fun ShareDrawerContent(
                             .clip(CircleShape)
                             .background(colors.danger)
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "v$latestVersion",
-                        color = colors.danger,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
                 }
             }
             ShareDrawerRow(
@@ -2372,15 +2365,6 @@ private fun MainBottomBar(
                                 tint = if (active) colors.accent else colors.textDim,
                                 modifier = Modifier.size(21.dp)
                             )
-                            if (hasUpdate && tab == MainTab.Account) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.danger)
-                                )
-                            }
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(

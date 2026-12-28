@@ -300,16 +300,6 @@ fun FeedScreen(
                         },
                         tint = AppTheme.colors.text
                     )
-                    if (hasUpdate) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 7.dp, end = 7.dp)
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(AppTheme.colors.danger)
-                        )
-                    }
                 }
                 Spacer(Modifier.width(4.dp))
                 Row(
