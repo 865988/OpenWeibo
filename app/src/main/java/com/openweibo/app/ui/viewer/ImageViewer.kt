@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -73,6 +74,7 @@ import coil3.request.crossfade
 import com.openweibo.app.data.ShareTarget
 import com.openweibo.app.data.WeiboImage
 import com.openweibo.app.data.WeiboSecurity
+import com.openweibo.app.ui.theme.AppTheme
 import com.openweibo.app.ui.theme.monoStyle
 import kotlinx.coroutines.launch
 import me.saket.telephoto.zoomable.ZoomSpec
@@ -96,7 +98,9 @@ fun ImageViewer(
     initialIndex: Int,
     title: String,
     onSaveCurrent: (WeiboImage) -> Unit,
+    onSaveOriginal: (WeiboImage) -> Unit,
     onSaveAll: (List<WeiboImage>) -> Unit,
+    onEdit: (WeiboImage) -> Unit,
     onShare: (WeiboImage, ShareAction) -> Unit,
     availableShareTargets: List<ShareTarget>,
     onClose: () -> Unit,
@@ -112,7 +116,6 @@ fun ImageViewer(
     val current = images[currentPageIndex]
 
     var menuOpen by remember { mutableStateOf(false) }
-    var chromeVisible by remember { mutableStateOf(true) }
     var playingLivePhotoPage by remember { mutableStateOf<Int?>(null) }
     val originalRequestedPages = remember(images) { mutableStateMapOf<Int, Boolean>() }
     val dragOffsetY = remember { Animatable(0f) }
@@ -145,11 +148,22 @@ fun ImageViewer(
     val contentScale = (1f - dragFraction * 0.20f).coerceIn(0.76f, 1f)
     val dragCornerPx = with(density) { (24f * dragFraction).dp.toPx() }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = backdropAlpha))
     ) {
+        val viewportWidthPx = constraints.maxWidth
+        val viewportHeightPx = constraints.maxHeight
+        val initialImage = images[safeIndex]
+        val initialIsTall = isTallForViewport(
+            imageWidth = initialImage.width,
+            imageHeight = initialImage.height,
+            viewportWidth = viewportWidthPx,
+            viewportHeight = viewportHeightPx
+        )
+        var chromeVisible by remember(safeIndex, initialIsTall) { mutableStateOf(!initialIsTall) }
+
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
@@ -176,6 +190,26 @@ fun ImageViewer(
                 image.thumbnailUrl
             }
 
+            var measuredSize by remember(activeUrl) {
+                mutableStateOf(
+                    if (image.width > 0 && image.height > 0) {
+                        image.width to image.height
+                    } else {
+                        0 to 0
+                    }
+                )
+            }
+            val isTallImage = remember(measuredSize, viewportWidthPx, viewportHeightPx) {
+                isTallForViewport(
+                    imageWidth = measuredSize.first,
+                    imageHeight = measuredSize.second,
+                    viewportWidth = viewportWidthPx,
+                    viewportHeight = viewportHeightPx
+                )
+            }
+            val imageContentScale = if (isTallImage) ContentScale.FillWidth else ContentScale.Fit
+            val imageAlignment = if (isTallImage) Alignment.TopCenter else Alignment.Center
+
             val zoomableState = rememberZoomableState(
                 zoomSpec = ZoomSpec(maxZoomFactor = 5f)
             )
@@ -190,6 +224,15 @@ fun ImageViewer(
                             placeholderMemoryCacheKey(previewPlaceholderUrl)
                         }
                     }
+                    .listener(
+                        onSuccess = { _, result ->
+                            val w = result.image.width
+                            val h = result.image.height
+                            if (w > 0 && h > 0) {
+                                measuredSize = w to h
+                            }
+                        }
+                    )
                     .crossfade(false)
                     .build()
             }
@@ -197,8 +240,8 @@ fun ImageViewer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(isAtBaseZoom, page) {
-                        if (!isAtBaseZoom) return@pointerInput
+                    .pointerInput(isAtBaseZoom, isTallImage, page) {
+                        if (!isAtBaseZoom || isTallImage) return@pointerInput
                         detectVerticalDragGestures(
                             onDragEnd = {
                                 scope.launch {
@@ -225,14 +268,15 @@ fun ImageViewer(
                             }
                         )
                     },
-                contentAlignment = Alignment.Center
+                contentAlignment = imageAlignment
             ) {
                 // Instant zero-black-screen preview using cached thumbnail/HD image while target loads.
                 if (!imageState.isImageDisplayed && previewPlaceholderUrl.isNotBlank()) {
                     AsyncImage(
                         model = previewPlaceholderUrl,
                         contentDescription = null,
-                        contentScale = ContentScale.Fit,
+                        contentScale = imageContentScale,
+                        alignment = imageAlignment,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -241,7 +285,8 @@ fun ImageViewer(
                     model = imageRequest,
                     contentDescription = title,
                     state = imageState,
-                    contentScale = ContentScale.Fit,
+                    contentScale = imageContentScale,
+                    alignment = imageAlignment,
                     onClick = { chromeVisible = !chromeVisible },
                     onLongClick = { menuOpen = true },
                     modifier = Modifier.fillMaxSize()
@@ -489,13 +534,27 @@ fun ImageViewer(
     }
 
     if (menuOpen) {
+        val viewingOriginal = originalRequestedPages[currentPageIndex] == true
         ShareSheet(
             image = current,
             imageCount = images.size,
+            viewingOriginal = viewingOriginal,
             targets = availableShareTargets,
+            onViewOriginal = {
+                menuOpen = false
+                originalRequestedPages[currentPageIndex] = true
+            },
+            onEdit = {
+                menuOpen = false
+                onEdit(current)
+            },
             onSaveCurrent = {
                 menuOpen = false
                 onSaveCurrent(current)
+            },
+            onSaveOriginal = {
+                menuOpen = false
+                onSaveOriginal(current)
             },
             onSaveAll = {
                 menuOpen = false
@@ -580,85 +639,86 @@ private fun ViewerGlassPillButton(
 private fun ShareSheet(
     image: WeiboImage,
     imageCount: Int,
+    viewingOriginal: Boolean,
     targets: List<ShareTarget>,
+    onViewOriginal: () -> Unit,
+    onEdit: () -> Unit,
     onSaveCurrent: () -> Unit,
+    onSaveOriginal: () -> Unit,
     onSaveAll: () -> Unit,
     onShare: (ShareAction) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = AppTheme.colors
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF181B20))
-                .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
-                .padding(vertical = 10.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.surface)
+                .border(0.6.dp, colors.border.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                .padding(vertical = 8.dp)
         ) {
-            Text(
-                text = if (image.isGif) "GIF 动图" else "无损原图",
-                color = Color.White.copy(alpha = 0.48f),
-                style = monoStyle(10, letterSpacing = 0.6),
-                modifier = Modifier.padding(start = 18.dp, top = 6.dp, bottom = 6.dp)
-            )
+            if (image.hasDistinctOriginal && !viewingOriginal) {
+                SheetItem(label = "查看原图", onClick = onViewOriginal)
+            }
 
-            SheetItem(label = "保存当前原图", onClick = onSaveCurrent)
+            SheetItem(label = "编辑图片", onClick = onEdit)
+            SheetItem(label = "分享图片", onClick = { onShare(ShareAction.System) })
+
+            targets.forEach { target ->
+                val label = when (target) {
+                    ShareTarget.WECHAT -> "发送给微信好友"
+                    ShareTarget.QQ -> "发送给 QQ 好友"
+                    ShareTarget.WEIBO -> "分享至微博好友"
+                }
+                SheetItem(
+                    label = label,
+                    onClick = { onShare(ShareAction.ToTarget(target)) }
+                )
+            }
+
+            SheetItem(label = "保存到手机", onClick = onSaveCurrent)
+            if (image.hasDistinctOriginal) {
+                SheetItem(label = "保存原图到手机", onClick = onSaveOriginal)
+            }
             if (imageCount > 1) {
                 SheetItem(label = "保存全部图片（共 $imageCount 张）", onClick = onSaveAll)
             }
-
-            if (targets.isNotEmpty()) {
-                Spacer(Modifier.size(4.dp))
-                Box(
-                    Modifier
-                        .padding(horizontal = 18.dp)
-                        .fillMaxWidth()
-                        .height(0.8.dp)
-                        .background(Color.White.copy(alpha = 0.08f))
-                )
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    text = "分享图片",
-                    color = Color.White.copy(alpha = 0.48f),
-                    style = monoStyle(10, letterSpacing = 0.6),
-                    modifier = Modifier.padding(start = 18.dp, top = 4.dp, bottom = 4.dp)
-                )
-                targets.forEach { target ->
-                    SheetItem(
-                        label = "分享至${target.label}",
-                        onClick = { onShare(ShareAction.ToTarget(target)) }
-                    )
-                }
-            }
-
-            Spacer(Modifier.size(4.dp))
-            Box(
-                Modifier
-                    .padding(horizontal = 18.dp)
-                    .fillMaxWidth()
-                    .height(0.8.dp)
-                    .background(Color.White.copy(alpha = 0.08f))
-            )
-            SheetItem(label = "更多分享…", onClick = { onShare(ShareAction.System) })
         }
     }
 }
 
 @Composable
 private fun SheetItem(label: String, onClick: () -> Unit) {
+    val colors = AppTheme.colors
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .padding(horizontal = 24.dp, vertical = 16.dp)
     ) {
         Text(
             text = label,
-            color = Color.White.copy(alpha = 0.94f),
-            fontSize = 14.5.sp,
-            lineHeight = 19.sp
+            color = colors.text,
+            fontSize = 16.sp,
+            lineHeight = 22.sp
         )
     }
+}
+
+private fun isTallForViewport(
+    imageWidth: Int,
+    imageHeight: Int,
+    viewportWidth: Int,
+    viewportHeight: Int
+): Boolean {
+    if (imageWidth <= 0 || imageHeight <= 0 || viewportWidth <= 0 || viewportHeight <= 0) {
+        return false
+    }
+    val imageRatio = imageHeight.toFloat() / imageWidth.toFloat()
+    val viewportRatio = viewportHeight.toFloat() / viewportWidth.toFloat()
+    return imageRatio > viewportRatio * 1.02f
 }
 
 private fun imageSizeLabel(image: WeiboImage): String {

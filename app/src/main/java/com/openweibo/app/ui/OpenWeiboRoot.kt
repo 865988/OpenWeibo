@@ -473,18 +473,22 @@ fun OpenWeiboRoot(
             }
         }
 
-        fun startSave(postId: String, images: List<WeiboImage>) {
+        fun startSave(postId: String, images: List<WeiboImage>, preferOriginal: Boolean = true) {
             if (images.isEmpty()) return
             if (saving) {
-                notify("正在保存上一批原图，请稍候")
+                notify("正在保存上一批图片，请稍候")
                 return
             }
             saving = true
             saveDone = 0
-            saveTotal = images.distinctBy { it.originalUrl }.size
+            saveTotal = images.distinctBy { if (preferOriginal) it.originalUrl else it.viewerUrl }.size
             scope.launch {
                 val result = try {
-                    container.imageSaver.saveImages(images, postId) { done, total ->
+                    container.imageSaver.saveImages(
+                        images = images,
+                        postId = postId,
+                        preferOriginal = preferOriginal
+                    ) { done, total ->
                         saveDone = done
                         saveTotal = total
                     }
@@ -536,7 +540,16 @@ fun OpenWeiboRoot(
 
         fun performSave(postId: String, images: List<WeiboImage>) {
             if (images.isEmpty()) return
-            startSave(postId, images)
+            startSave(postId, images, preferOriginal = true)
+        }
+
+        fun performSaveWithQuality(
+            postId: String,
+            images: List<WeiboImage>,
+            preferOriginal: Boolean
+        ) {
+            if (images.isEmpty()) return
+            startSave(postId, images, preferOriginal = preferOriginal)
         }
 
         fun performVideoSave(title: String, cookies: String, stream: VideoStream) {
@@ -566,6 +579,31 @@ fun OpenWeiboRoot(
             )
         }
 
+        fun performEditImage(image: WeiboImage) {
+            if (sharing) {
+                notify("正在准备图片，请稍候")
+                return
+            }
+            sharing = true
+            scope.launch {
+                try {
+                    val extension = if (image.isGif) "gif" else "jpg"
+                    val fileName = "OpenWeibo_edit_${System.currentTimeMillis()}.$extension"
+                    val file = container.mediaSharer.downloadForShare(image.originalUrl, fileName)
+                    val ok = container.mediaSharer.editImage(file)
+                    if (!ok) {
+                        notify("未检测到可用的图片编辑应用")
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    notify("打开编辑失败：${error.message ?: "请重试"}", long = true)
+                } finally {
+                    sharing = false
+                }
+            }
+        }
+
         fun performShare(image: WeiboImage, action: ShareAction) {
             if (sharing) {
                 notify("正在准备分享内容，请稍候")
@@ -586,7 +624,7 @@ fun OpenWeiboRoot(
                         is ShareAction.ToTarget -> {
                             val ok = container.mediaSharer.shareTo(action.target, file, caption)
                             if (!ok) {
-                                notify("未检测到${action.target.label}，可改用「更多分享」")
+                                notify("未检测到${action.target.label}，可改用「分享图片」")
                             }
                         }
                     }
@@ -1349,9 +1387,21 @@ fun OpenWeiboRoot(
                         initialIndex = target.index,
                         title = target.title,
                         onSaveCurrent = { image ->
-                            performSave(target.postId, listOf(image))
+                            performSaveWithQuality(
+                                postId = target.postId,
+                                images = listOf(image),
+                                preferOriginal = !image.hasDistinctOriginal
+                            )
+                        },
+                        onSaveOriginal = { image ->
+                            performSaveWithQuality(
+                                postId = target.postId,
+                                images = listOf(image),
+                                preferOriginal = true
+                            )
                         },
                         onSaveAll = { images -> performSave(target.postId, images) },
+                        onEdit = { image -> performEditImage(image) },
                         onShare = { image, action -> performShare(image, action) },
                         availableShareTargets = container.mediaSharer.availableTargets(),
                         onClose = { viewer = null }

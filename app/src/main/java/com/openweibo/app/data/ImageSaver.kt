@@ -27,15 +27,16 @@ class ImageSaver(private val context: Context) {
     suspend fun saveImages(
         images: List<WeiboImage>,
         postId: String,
+        preferOriginal: Boolean = true,
         onProgress: (Int, Int) -> Unit = { _, _ -> }
     ): SaveResult = withContext(Dispatchers.IO) {
-        val uniqueImages = images.distinctBy { it.originalUrl }
+        val uniqueImages = images.distinctBy { if (preferOriginal) it.originalUrl else it.viewerUrl }
         var saved = 0
         var failed = 0
         var firstError: String? = null
         uniqueImages.forEachIndexed { index, image ->
             try {
-                saveOne(image, postId, index)
+                saveOne(image, postId, index, preferOriginal)
                 saved++
             } catch (error: Exception) {
                 failed++
@@ -49,9 +50,10 @@ class ImageSaver(private val context: Context) {
         SaveResult(saved = saved, failed = failed, firstError = firstError)
     }
 
-    private fun saveOne(image: WeiboImage, postId: String, index: Int) {
+    private fun saveOne(image: WeiboImage, postId: String, index: Int, preferOriginal: Boolean) {
+        val targetUrl = if (preferOriginal) image.originalUrl else image.viewerUrl
         val request = Request.Builder()
-            .url(image.originalUrl)
+            .url(targetUrl)
             .get()
             .header(
                 "User-Agent",
@@ -67,7 +69,7 @@ class ImageSaver(private val context: Context) {
             }
             val body = response.body
             val contentType = body.contentType()?.toString()?.lowercase(Locale.US)
-            val extension = extensionFor(image.originalUrl, contentType)
+            val extension = extensionFor(targetUrl, contentType)
             val mime = mimeFor(extension)
             val fileName = fileName(postId, index, extension)
             saveToMediaStore(fileName, mime, body.byteStream())

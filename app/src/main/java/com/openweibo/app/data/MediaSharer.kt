@@ -70,6 +70,19 @@ class MediaSharer(private val context: Context) {
         launch(intent, clip(file, mime))
     }
 
+    /** Opens the image in the device's system image editor. */
+    fun editImage(file: File): Boolean {
+        val uri = uriFor(file)
+        val mime = mimeFor(file)
+        val intent = Intent(Intent.ACTION_EDIT).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return launch(intent, clip(file, mime), grantWrite = true)
+    }
+
     /**
      * Direct share targets. Returns false when the target app is not installed so the
      * caller can tell the user instead of silently doing nothing.
@@ -123,11 +136,18 @@ class MediaSharer(private val context: Context) {
     private fun clip(file: File, mime: String): ClipData =
         ClipData.newUri(context.contentResolver, file.name, uriFor(file))
 
-    private fun launch(intent: Intent, clipData: ClipData): Boolean = try {
+    private fun launch(
+        intent: Intent,
+        clipData: ClipData,
+        grantWrite: Boolean = false
+    ): Boolean = try {
         intent.clipData = clipData
         val chooser = Intent.createChooser(intent, null).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (grantWrite) {
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
         }
         context.startActivity(chooser)
         true
