@@ -22,12 +22,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -62,8 +65,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -205,81 +206,81 @@ fun ImageViewer(
 
         val dragFraction = (abs(dragOffsetY.value) / (dismissThresholdPx * 2.2f)).coerceIn(0f, 1f)
         val p = openProgress.value.coerceIn(0f, 1f)
-
-        // Cover status bar ONLY on the Dialog window while fully expanded;
-        // restore it immediately when dragging down or shrinking back so the
-        // underlying Activity never shifts its insets.
-        val shouldCoverStatusBar = !isClosing && p > 0.72f && dragFraction < 0.04f
-        LaunchedEffect(shouldCoverStatusBar, dialogWindow) {
-            val controller = dialogWindow?.let { WindowCompat.getInsetsController(it, dialogView) }
-                ?: return@LaunchedEffect
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (shouldCoverStatusBar) {
-                controller.hide(WindowInsetsCompat.Type.statusBars())
-            } else {
-                controller.show(WindowInsetsCompat.Type.statusBars())
-            }
-        }
-
         val backdropAlpha = (p * (1f - dragFraction * 0.78f)).coerceIn(0f, 1f)
         val dragScale = (1f - dragFraction * 0.22f).coerceIn(0.74f, 1f)
         val dragCornerPx = with(density) { (24f * dragFraction).dp.toPx() }
         val activeOriginRect = originBounds[currentPageIndex] ?: originBounds.values.firstOrNull()
+        val isDarkBackdrop = backdropAlpha > 0.35f
+        val themeIsDark = AppTheme.colors.isDark
 
-        BoxWithConstraints(
+        // Keep the status bar permanently visible (never hides/flickers); switch icons to
+        // white while the black viewer backdrop sits behind it.
+        LaunchedEffect(isDarkBackdrop, themeIsDark, dialogWindow) {
+            val controller = dialogWindow?.let { WindowCompat.getInsetsController(it, dialogView) }
+                ?: return@LaunchedEffect
+            controller.isAppearanceLightStatusBars = if (isDarkBackdrop) false else !themeIsDark
+        }
+
+        val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+
+        Box(
             modifier = modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = backdropAlpha))
         ) {
-            val viewportWidthPx = constraints.maxWidth
-            val viewportHeightPx = constraints.maxHeight
-
-            HorizontalPager(
-                state = pagerState,
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        val animP = openProgress.value.coerceIn(0f, 1f)
-                        if (activeOriginRect != null && !activeOriginRect.isEmpty &&
-                            viewportWidthPx > 0 && viewportHeightPx > 0
-                        ) {
-                            val startScale =
-                                (activeOriginRect.width / viewportWidthPx.toFloat())
-                                    .coerceIn(0.18f, 1f)
-                            val s = lerp(startScale, 1f, animP) * dragScale
-                            val startOffsetX =
-                                activeOriginRect.center.x - viewportWidthPx / 2f
-                            val startOffsetY =
-                                activeOriginRect.center.y - viewportHeightPx / 2f
-                            scaleX = s
-                            scaleY = s
-                            translationX = lerp(startOffsetX, 0f, animP)
-                            translationY = lerp(startOffsetY, dragOffsetY.value, animP)
-                            alpha = (animP * 3.5f).coerceIn(0f, 1f)
-                            val corner = lerp(sourceCornerPx, 0f, animP).coerceAtLeast(dragCornerPx)
-                            if (corner > 0.5f) {
-                                shape = RoundedCornerShape(corner)
-                                clip = true
+                    .windowInsetsPadding(WindowInsets.statusBars)
+            ) {
+                val viewportWidthPx = constraints.maxWidth
+                val viewportHeightPx = constraints.maxHeight
+
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val animP = openProgress.value.coerceIn(0f, 1f)
+                            if (activeOriginRect != null && !activeOriginRect.isEmpty &&
+                                viewportWidthPx > 0 && viewportHeightPx > 0
+                            ) {
+                                val startScale =
+                                    (activeOriginRect.width / viewportWidthPx.toFloat())
+                                        .coerceIn(0.18f, 1f)
+                                val s = lerp(startScale, 1f, animP) * dragScale
+                                val startOffsetX =
+                                    activeOriginRect.center.x - viewportWidthPx / 2f
+                                val startOffsetY =
+                                    activeOriginRect.center.y - (statusBarTopPx + viewportHeightPx / 2f)
+                                scaleX = s
+                                scaleY = s
+                                translationX = lerp(startOffsetX, 0f, animP)
+                                translationY = lerp(startOffsetY, dragOffsetY.value, animP)
+                                alpha = (animP * 3.5f).coerceIn(0f, 1f)
+                                val corner = lerp(sourceCornerPx, 0f, animP).coerceAtLeast(dragCornerPx)
+                                if (corner > 0.5f) {
+                                    shape = RoundedCornerShape(corner)
+                                    clip = true
+                                } else {
+                                    clip = false
+                                }
                             } else {
-                                clip = false
+                                val s = lerp(0.86f, 1f, animP) * dragScale
+                                scaleX = s
+                                scaleY = s
+                                translationY = dragOffsetY.value
+                                alpha = animP
+                                if (dragFraction > 0.01f) {
+                                    shape = RoundedCornerShape(dragCornerPx)
+                                    clip = true
+                                } else {
+                                    clip = false
+                                }
                             }
-                        } else {
-                            val s = lerp(0.86f, 1f, animP) * dragScale
-                            scaleX = s
-                            scaleY = s
-                            translationY = dragOffsetY.value
-                            alpha = animP
-                            if (dragFraction > 0.01f) {
-                                shape = RoundedCornerShape(dragCornerPx)
-                                clip = true
-                            } else {
-                                clip = false
-                            }
-                        }
-                    },
-                beyondViewportPageCount = 1
-            ) { page ->
+                        },
+                    beyondViewportPageCount = 1
+                ) { page ->
                 val image = images[page]
                 val showOriginal = originalRequestedPages[page] == true
                 val activeUrl = if (showOriginal) image.originalUrl else image.viewerUrl
@@ -508,6 +509,7 @@ fun ImageViewer(
                         )
                     }
                 }
+            }
             }
         }
 
