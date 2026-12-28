@@ -1,5 +1,8 @@
 package com.openweibo.app.ui.viewer
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -19,31 +22,20 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Collections
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Hd
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -54,19 +46,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -108,6 +101,7 @@ fun ImageViewer(
 ) {
     if (images.isEmpty()) return
     val context = LocalContext.current
+    val view = LocalView.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val safeIndex = initialIndex.coerceIn(0, images.lastIndex)
@@ -120,6 +114,20 @@ fun ImageViewer(
     val originalRequestedPages = remember(images) { mutableStateMapOf<Int, Boolean>() }
     val dragOffsetY = remember { Animatable(0f) }
     val dismissThresholdPx = remember(density) { with(density) { 128.dp.toPx() } }
+
+    // True immersive fullscreen: hide status bar and navigation bar while viewing images.
+    DisposableEffect(view) {
+        val window = context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.let {
+            it.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            it.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
 
     // Preload adjacent HD images in the background for near-instant swiping.
     LaunchedEffect(pagerState.currentPage, images) {
@@ -155,14 +163,6 @@ fun ImageViewer(
     ) {
         val viewportWidthPx = constraints.maxWidth
         val viewportHeightPx = constraints.maxHeight
-        val initialImage = images[safeIndex]
-        val initialIsTall = isTallForViewport(
-            imageWidth = initialImage.width,
-            imageHeight = initialImage.height,
-            viewportWidth = viewportWidthPx,
-            viewportHeight = viewportHeightPx
-        )
-        var chromeVisible by remember(safeIndex, initialIsTall) { mutableStateOf(!initialIsTall) }
 
         HorizontalPager(
             state = pagerState,
@@ -287,7 +287,7 @@ fun ImageViewer(
                     state = imageState,
                     contentScale = imageContentScale,
                     alignment = imageAlignment,
-                    onClick = { chromeVisible = !chromeVisible },
+                    onClick = { onClose() },
                     onLongClick = { menuOpen = true },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -306,8 +306,7 @@ fun ImageViewer(
                     exit = fadeOut(tween(150)),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(bottom = 94.dp)
+                        .padding(bottom = 44.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -333,136 +332,52 @@ fun ImageViewer(
             }
         }
 
-        // Top frosted chrome
-        AnimatedVisibility(
-            visible = chromeVisible && dragFraction < 0.05f,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(150)),
-            modifier = Modifier.align(Alignment.TopCenter)
-        ) {
+        // Minimal LIVE toggle pill (only shown on Live Photos)
+        if (current.isLivePhoto && dragFraction < 0.05f) {
+            val isPlayingLive = playingLivePhotoPage == currentPageIndex
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .align(Alignment.BottomStart)
+                    .padding(start = 18.dp, bottom = 24.dp)
+                    .clip(CircleShape)
                     .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Black.copy(alpha = 0.58f),
-                                Color.Transparent
-                            )
-                        )
+                        if (isPlayingLive) Color(0xFFFFB74D).copy(alpha = 0.92f)
+                        else GlassSurface
                     )
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .border(
+                        0.8.dp,
+                        if (isPlayingLive) Color(0xFFFFD54F) else GlassBorder,
+                        CircleShape
+                    )
+                    .clickable {
+                        playingLivePhotoPage = if (isPlayingLive) null else currentPageIndex
+                    }
+                    .padding(horizontal = 11.dp, vertical = 6.dp)
             ) {
-                ViewerGlassCircleButton(
-                    icon = Icons.Outlined.Close,
-                    contentDescription = "关闭大图",
-                    onClick = onClose,
-                    modifier = Modifier.align(Alignment.CenterStart)
+                Text(
+                    text = if (isPlayingLive) "LIVE 播放中" else "LIVE",
+                    color = if (isPlayingLive) Color.Black else Color.White,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-
-                // Center title / page counter pill
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .clip(CircleShape)
-                        .background(GlassSurface)
-                        .border(0.8.dp, GlassBorder, CircleShape)
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (images.size > 1) {
-                        Text(
-                            text = "${currentPageIndex + 1} / ${images.size}",
-                            color = Color.White.copy(alpha = 0.95f),
-                            style = monoStyle(12.5, FontWeight.SemiBold, letterSpacing = 0.5)
-                        )
-                    } else {
-                        Text(
-                            text = title.ifBlank { "查看图片" },
-                            color = Color.White.copy(alpha = 0.94f),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                // Right actions: LIVE toggle + More menu
-                Row(
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (current.isLivePhoto) {
-                        val isPlayingLive = playingLivePhotoPage == currentPageIndex
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (isPlayingLive) Color(0xFFFFB74D).copy(alpha = 0.92f)
-                                    else GlassSurface
-                                )
-                                .border(
-                                    0.8.dp,
-                                    if (isPlayingLive) Color(0xFFFFD54F) else GlassBorder,
-                                    CircleShape
-                                )
-                                .clickable {
-                                    playingLivePhotoPage = if (isPlayingLive) null else currentPageIndex
-                                }
-                                .padding(horizontal = 11.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = if (isPlayingLive) "LIVE 播放中" else "LIVE",
-                                color = if (isPlayingLive) Color.Black else Color.White,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    ViewerGlassCircleButton(
-                        icon = Icons.Outlined.MoreHoriz,
-                        contentDescription = "更多操作",
-                        onClick = { menuOpen = true }
-                    )
-                }
             }
         }
 
-        // Bottom frosted floating bar
-        AnimatedVisibility(
-            visible = chromeVisible && dragFraction < 0.05f,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(150)),
-            modifier = Modifier.align(Alignment.BottomCenter)
-        ) {
-            Column(
+        // Subtle multi-image page indicator at the bottom (hidden for single images)
+        if (images.size > 1 && dragFraction < 0.05f) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.68f)
-                            )
-                        )
-                    )
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 22.dp)
             ) {
-                // Sleek capsule dot indicators for multi-image posts
-                if (images.size in 2..9) {
+                if (images.size <= 9) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(bottom = 12.dp)
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         images.indices.forEach { index ->
                             val dotWidth by animateDpAsState(
-                                targetValue = if (index == currentPageIndex) 16.dp else 5.dp,
+                                targetValue = if (index == currentPageIndex) 14.dp else 5.dp,
                                 animationSpec = tween(180),
                                 label = "viewerDotWidth"
                             )
@@ -473,60 +388,23 @@ fun ImageViewer(
                                     .clip(CircleShape)
                                     .background(
                                         if (index == currentPageIndex) {
-                                            Color.White.copy(alpha = 0.94f)
+                                            Color.White.copy(alpha = 0.92f)
                                         } else {
-                                            Color.White.copy(alpha = 0.30f)
+                                            Color.White.copy(alpha = 0.32f)
                                         }
                                     )
                             )
                         }
                     }
-                }
-
-                // Frosted pill action row
-                val viewingOriginal = originalRequestedPages[currentPageIndex] == true
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (current.hasDistinctOriginal) {
-                        ViewerGlassPillButton(
-                            icon = Icons.Outlined.Hd,
-                            label = if (viewingOriginal) imageSizeLabel(current) else "查看原图",
-                            highlighted = viewingOriginal,
-                            onClick = {
-                                if (!viewingOriginal) {
-                                    originalRequestedPages[currentPageIndex] = true
-                                }
-                            }
-                        )
-                    } else if (current.isGif) {
-                        ViewerGlassPillButton(
-                            icon = null,
-                            label = "GIF",
-                            highlighted = false,
-                            onClick = {}
-                        )
-                    }
-
-                    ViewerGlassPillButton(
-                        icon = Icons.Outlined.Download,
-                        label = "保存",
-                        onClick = { onSaveCurrent(current) }
-                    )
-
-                    if (images.size > 1) {
-                        ViewerGlassPillButton(
-                            icon = Icons.Outlined.Collections,
-                            label = "全存(${images.size})",
-                            onClick = { onSaveAll(images) }
-                        )
-                    }
-
-                    ViewerGlassPillButton(
-                        icon = Icons.Outlined.Share,
-                        label = "分享",
-                        onClick = { menuOpen = true }
+                } else {
+                    Text(
+                        text = "${currentPageIndex + 1} / ${images.size}",
+                        color = Color.White.copy(alpha = 0.92f),
+                        style = monoStyle(12.0, FontWeight.SemiBold, letterSpacing = 0.5),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(GlassSurface)
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
                     )
                 }
             }
@@ -569,70 +447,10 @@ fun ImageViewer(
     }
 }
 
-@Composable
-private fun ViewerGlassCircleButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(GlassSurface)
-            .border(0.8.dp, GlassBorder, CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = Color.White.copy(alpha = 0.94f),
-            modifier = Modifier.size(19.dp)
-        )
-    }
-}
-
-@Composable
-private fun ViewerGlassPillButton(
-    icon: ImageVector?,
-    label: String,
-    highlighted: Boolean = false,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(
-                if (highlighted) Color.White.copy(alpha = 0.24f) else GlassSurface
-            )
-            .border(
-                0.8.dp,
-                if (highlighted) Color.White.copy(alpha = 0.42f) else GlassBorder,
-                CircleShape
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.94f),
-                modifier = Modifier.size(15.dp)
-            )
-            Spacer(Modifier.width(5.dp))
-        }
-        Text(
-            text = label,
-            color = Color.White.copy(alpha = 0.94f),
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1
-        )
-    }
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable
@@ -719,14 +537,6 @@ private fun isTallForViewport(
     val imageRatio = imageHeight.toFloat() / imageWidth.toFloat()
     val viewportRatio = viewportHeight.toFloat() / viewportWidth.toFloat()
     return imageRatio > viewportRatio * 1.02f
-}
-
-private fun imageSizeLabel(image: WeiboImage): String {
-    return if (image.width > 0 && image.height > 0) {
-        "${image.width}×${image.height}"
-    } else {
-        "原图"
-    }
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
