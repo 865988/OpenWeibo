@@ -67,6 +67,23 @@ class AvatarLaunchOriginStore {
 
 val LocalAvatarLaunchOrigin = staticCompositionLocalOf { AvatarLaunchOriginStore() }
 
+class ImageLaunchOriginStore {
+    private var pendingBounds: Map<Int, Rect> = emptyMap()
+
+    fun record(boundsByIndex: Map<Int, Rect>) {
+        if (boundsByIndex.isEmpty()) return
+        pendingBounds = boundsByIndex
+    }
+
+    fun consume(): Map<Int, Rect> {
+        val current = pendingBounds
+        pendingBounds = emptyMap()
+        return current
+    }
+}
+
+val LocalImageLaunchOrigin = staticCompositionLocalOf { ImageLaunchOriginStore() }
+
 private val EmphasizedDecelerate = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
 private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0.0f, 0.2f, 1.0f)
 

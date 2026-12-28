@@ -186,7 +186,8 @@ private data class ViewerState(
     val postId: String,
     val images: List<WeiboImage>,
     val index: Int,
-    val title: String
+    val title: String,
+    val originBounds: Map<Int, Rect> = emptyMap()
 )
 
 private data class VideoTarget(
@@ -454,6 +455,7 @@ fun OpenWeiboRoot(
         }
 
         val avatarOriginStore = remember { AvatarLaunchOriginStore() }
+        val imageOriginStore = remember { com.openweibo.app.ui.components.ImageLaunchOriginStore() }
 
         fun removeOverlay(entryId: Long) {
             val index = overlays.indexOfLast { it.id == entryId }
@@ -575,7 +577,8 @@ fun OpenWeiboRoot(
                 postId = postId,
                 images = images,
                 index = index.coerceIn(0, images.lastIndex),
-                title = title
+                title = title,
+                originBounds = imageOriginStore.consume()
             )
         }
 
@@ -904,6 +907,7 @@ fun OpenWeiboRoot(
             } else {
                 CompositionLocalProvider(
                     LocalAvatarLaunchOrigin provides avatarOriginStore,
+                    com.openweibo.app.ui.components.LocalImageLaunchOrigin provides imageOriginStore,
                     LocalLongTextLoader provides LongTextLoader { statusId ->
                         val activeSession = container.sessionManager.current
                             ?: throw AuthenticationException("登录状态已过期，请重新登录")
@@ -1386,6 +1390,7 @@ fun OpenWeiboRoot(
                         images = target.images,
                         initialIndex = target.index,
                         title = target.title,
+                        originBounds = target.originBounds,
                         onSaveCurrent = { image ->
                             performSaveWithQuality(
                                 postId = target.postId,

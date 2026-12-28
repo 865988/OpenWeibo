@@ -767,6 +767,8 @@ fun ImageGrid(
     val spacing = if (compact) 3.dp else 4.dp
     val shape = RoundedCornerShape(if (compact) 3.dp else 8.dp)
     val display = images.take(9)
+    val imageOriginStore = com.openweibo.app.ui.components.LocalImageLaunchOrigin.current
+    val tileBounds = remember(images) { mutableMapOf<Int, androidx.compose.ui.geometry.Rect>() }
 
     if (display.size == 1) {
         val single = display.first()
@@ -775,8 +777,14 @@ fun ImageGrid(
             modifier = Modifier
                 .fillMaxWidth()
                 .mediaFrame(single.aspectRatio, 160.dp, maxHeight)
+                .onGloballyPositioned { coords ->
+                    tileBounds[0] = coords.boundsInRoot()
+                }
                 .clip(shape)
-                .clickable { onOpen(0) }
+                .clickable {
+                    imageOriginStore.record(tileBounds.toMap())
+                    onOpen(0)
+                }
         ) {
             NetworkImage(
                 url = single.thumbnailUrl,
@@ -811,8 +819,14 @@ fun ImageGrid(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
+                                .onGloballyPositioned { coords ->
+                                    tileBounds[index] = coords.boundsInRoot()
+                                }
                                 .clip(shape)
-                                .clickable { onOpen(index) }
+                                .clickable {
+                                    imageOriginStore.record(tileBounds.toMap())
+                                    onOpen(index)
+                                }
                         ) {
                             NetworkImage(
                                 url = display[index].thumbnailUrl,
