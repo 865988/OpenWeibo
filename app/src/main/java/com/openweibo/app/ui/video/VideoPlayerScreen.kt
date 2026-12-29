@@ -52,6 +52,8 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -207,6 +209,7 @@ fun VideoPlayerScreen(
     var showDownloadPicker by remember(video) { mutableStateOf(false) }
     var showSpeedPicker by remember(video) { mutableStateOf(false) }
     var pendingSeekMs by remember(video) { mutableLongStateOf(0L) }
+    var isLocked by remember(video) { mutableStateOf(false) }
     var isClosing by remember(video) { mutableStateOf(false) }
     var tapFeedbackIcon by remember(video) { mutableStateOf<ImageVector?>(null) }
     val openProgress = remember(video) { Animatable(0f) }
@@ -339,13 +342,14 @@ fun VideoPlayerScreen(
         controlsVisible,
         playing,
         dragging,
+        isLocked,
         showQualityPicker,
         showDownloadPicker,
         showSpeedPicker,
         longPressBoost,
         interactionTick
     ) {
-        if (controlsVisible && playing && !dragging &&
+        if (controlsVisible && (playing || isLocked) && !dragging &&
             !showQualityPicker && !showDownloadPicker && !showSpeedPicker && !longPressBoost
         ) {
             delay(3000)
@@ -355,6 +359,11 @@ fun VideoPlayerScreen(
 
     BackHandler {
         when {
+            isLocked -> {
+                controlsVisible = true
+                interactionTick += 1
+                onSnackbar("屏幕已锁定，点击右侧锁图标解锁")
+            }
             showQualityPicker -> showQualityPicker = false
             showDownloadPicker -> showDownloadPicker = false
             showSpeedPicker -> showSpeedPicker = false
@@ -481,6 +490,7 @@ fun VideoPlayerScreen(
 
     val latestDurationMs by rememberUpdatedState(durationMs)
     val latestPositionMs by rememberUpdatedState(positionMs)
+    val latestIsLocked by rememberUpdatedState(isLocked)
 
     Box(
         modifier = Modifier
@@ -521,7 +531,7 @@ fun VideoPlayerScreen(
             )
         }
 
-        // Gesture layer: single tap (toggle chrome), double tap (play/pause),
+        // Gesture layer: single tap (toggle chrome / lock icon), double tap (play/pause),
         // long press (2x speed), horizontal drag (seek), left vertical (brightness), right vertical (volume)
         Box(
             modifier = Modifier
@@ -533,6 +543,7 @@ fun VideoPlayerScreen(
                             interactionTick += 1
                         },
                         onDoubleTap = {
+                            if (latestIsLocked) return@detectTapGestures
                             val willPause = exoPlayer.isPlaying && !ended
                             tapFeedbackIcon = if (willPause) {
                                 Icons.Outlined.Pause
@@ -542,6 +553,7 @@ fun VideoPlayerScreen(
                             togglePlayPause()
                         },
                         onLongPress = {
+                            if (latestIsLocked) return@detectTapGestures
                             if (exoPlayer.isPlaying) {
                                 longPressBoost = true
                             }
@@ -557,6 +569,7 @@ fun VideoPlayerScreen(
                 .pointerInput(activity, audioManager) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        if (latestIsLocked) return@awaitEachGesture
                         val startX = down.position.x
                         val viewWidth = size.width.coerceAtLeast(1)
                         val viewHeight = size.height.coerceAtLeast(1)
@@ -799,23 +812,26 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Center indicator: only shown when paused/ended or briefly on double-tap (never blocks active playback)
-        val showCenterPaused = (!playing || ended) && !buffering && errorMessage == null &&
-            gestureHud == null && !longPressBoost && !inPipMode
-        val centerIcon = tapFeedbackIcon ?: if (showCenterPaused) Icons.Outlined.PlayArrow else null
+        // Center Play/Pause circular button (matching Share)
+        val showCenterPlayPause = ((controlsVisible && !isLocked) || !playing || ended) &&
+            !buffering && errorMessage == null && gestureHud == null && !longPressBoost && !inPipMode
+        val centerIcon = tapFeedbackIcon ?: if (showCenterPlayPause) {
+            if (playing && !ended) Icons.Outlined.Pause else Icons.Outlined.PlayArrow
+        } else {
+            null
+        }
         AnimatedVisibility(
             visible = centerIcon != null && !buffering && errorMessage == null && gestureHud == null && !inPipMode,
             enter = fadeIn(tween(140)),
-            exit = fadeOut(tween(180)),
+            exit = fadeOut(tween(160)),
             modifier = Modifier.align(Alignment.Center)
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(54.dp)
                     .clip(CircleShape)
-                    .background(PlayerGlassBg)
-                    .border(0.8.dp, PlayerGlassBorder, CircleShape)
-                    .clickable(enabled = showCenterPaused, onClick = ::togglePlayPause),
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(enabled = !isLocked, onClick = ::togglePlayPause),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -827,14 +843,43 @@ fun VideoPlayerScreen(
             }
         }
 
+        // Right-center Screen Lock circular button (matching Share)
+        AnimatedVisibility(
+            visible = controlsVisible && !longPressBoost && !inPipMode && errorMessage == null,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 20.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable {
+                        isLocked = !isLocked
+                        controlsVisible = true
+                        interactionTick += 1
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isLocked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                    contentDescription = if (isLocked) "解锁屏幕" else "锁定屏幕",
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+
         if (buffering && errorMessage == null && gestureHud == null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .size(52.dp)
                     .clip(CircleShape)
-                    .background(PlayerGlassBg)
-                    .border(0.8.dp, PlayerGlassBorder, CircleShape),
+                    .background(Color.Black.copy(alpha = 0.45f)),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
@@ -887,10 +932,10 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Top floating chrome (lightweight borderless style)
+        // Top bar (matching Share: Back + Title + Download + PiP; no TV, no 3-dots)
         AnimatedVisibility(
-            visible = controlsVisible && !longPressBoost && !inPipMode,
-            enter = fadeIn(tween(180)),
+            visible = controlsVisible && !isLocked && !longPressBoost && !inPipMode,
+            enter = fadeIn(tween(160)),
             exit = fadeOut(tween(160)),
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
@@ -915,21 +960,39 @@ fun VideoPlayerScreen(
                     onClick = {
                         if (isLandscape) isLandscape = false else requestClose()
                     },
-                    tint = Color.White.copy(alpha = 0.94f),
+                    tint = Color.White,
                     iconSize = 22.dp
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = title.ifBlank { "微博视频" },
-                    color = Color.White.copy(alpha = 0.94f),
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
+                IconAction(
+                    icon = Icons.Outlined.Download,
+                    contentDescription = if (downloading) "正在下载视频" else "下载视频",
+                    onClick = {
+                        interactionTick += 1
+                        if (downloading) {
+                            onSnackbar("正在下载视频，请稍候")
+                        } else {
+                            showQualityPicker = false
+                            showSpeedPicker = false
+                            showDownloadPicker = true
+                        }
+                    },
+                    tint = Color.White.copy(alpha = if (downloading) 0.34f else 1f),
+                    iconSize = 22.dp,
+                    enabled = !downloading
+                )
+                Spacer(Modifier.width(4.dp))
                 IconAction(
                     icon = Icons.Outlined.PictureInPictureAlt,
                     contentDescription = "画中画播放",
@@ -944,47 +1007,15 @@ fun VideoPlayerScreen(
                             onSnackbar("当前设备暂不支持画中画模式")
                         }
                     },
-                    tint = Color.White.copy(alpha = 0.92f),
-                    iconSize = 20.dp
-                )
-                IconAction(
-                    icon = Icons.Outlined.Download,
-                    contentDescription = if (downloading) "正在下载视频" else "下载视频",
-                    onClick = {
-                        interactionTick += 1
-                        if (downloading) {
-                            onSnackbar("正在下载视频，请稍候")
-                        } else {
-                            showQualityPicker = false
-                            showSpeedPicker = false
-                            showDownloadPicker = true
-                        }
-                    },
-                    tint = Color.White.copy(alpha = if (downloading) 0.34f else 0.92f),
-                    iconSize = 20.dp,
-                    enabled = !downloading
-                )
-                IconAction(
-                    icon = if (muted) {
-                        Icons.AutoMirrored.Outlined.VolumeOff
-                    } else {
-                        Icons.AutoMirrored.Outlined.VolumeUp
-                    },
-                    contentDescription = if (muted) "取消静音" else "静音",
-                    onClick = {
-                        interactionTick += 1
-                        muted = !muted
-                        exoPlayer.volume = if (muted) 0f else 1f
-                    },
-                    tint = Color.White.copy(alpha = 0.92f),
-                    iconSize = 20.dp
+                    tint = Color.White,
+                    iconSize = 22.dp
                 )
             }
         }
 
         // Subtle 1.5dp hairline progress bar when controls are hidden
         AnimatedVisibility(
-            visible = !controlsVisible && !longPressBoost && !inPipMode && durationMs > 0L,
+            visible = (!controlsVisible || isLocked) && !longPressBoost && !inPipMode && durationMs > 0L,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(140)),
             modifier = Modifier
@@ -1007,10 +1038,10 @@ fun VideoPlayerScreen(
             }
         }
 
-        // Bottom floating chrome
+        // Bottom bar (matching Share: single compact row: 00:24 [seekbar] 04:53 倍速 [fullscreen])
         AnimatedVisibility(
-            visible = controlsVisible && !longPressBoost && !inPipMode,
-            enter = fadeIn(tween(180)),
+            visible = controlsVisible && !isLocked && !longPressBoost && !inPipMode,
+            enter = fadeIn(tween(160)),
             exit = fadeOut(tween(160)),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
@@ -1021,12 +1052,12 @@ fun VideoPlayerScreen(
                         Brush.verticalGradient(
                             listOf(
                                 Color.Transparent,
-                                Color.Black.copy(alpha = 0.80f)
+                                Color.Black.copy(alpha = 0.78f)
                             )
                         )
                     )
                     .then(if (isLandscape) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars))
-                    .padding(start = 14.dp, end = 14.dp, top = 26.dp, bottom = 10.dp)
+                    .padding(start = 14.dp, end = 8.dp, top = 16.dp, bottom = 8.dp)
             ) {
                 val max = durationMs.coerceAtLeast(1L).toFloat()
                 val current = if (dragging) {
@@ -1049,11 +1080,11 @@ fun VideoPlayerScreen(
                     Text(
                         text = buildAnnotatedString {
                             withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold)) {
-                                append(TimeUtils.formatPlaybackPosition(current.toLong()))
+                                append(formatShareTime(current.toLong()))
                             }
                             withStyle(SpanStyle(color = Color.White.copy(alpha = 0.55f))) {
                                 append(" / ")
-                                append(TimeUtils.formatPlaybackPosition(durationMs))
+                                append(formatShareTime(durationMs))
                             }
                         },
                         style = monoStyle(13.5, FontWeight.Medium, letterSpacing = 0.4),
@@ -1065,57 +1096,42 @@ fun VideoPlayerScreen(
                     )
                 }
 
-                CinemaSeekBar(
-                    progress = progressFraction,
-                    buffered = bufferedFraction,
-                    dragging = dragging,
-                    onScrub = { frac ->
-                        dragging = true
-                        seekPosition = frac * max
-                        interactionTick += 1
-                    },
-                    onScrubEnd = { frac ->
-                        val targetMs = (frac * max).toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
-                        exoPlayer.seekTo(targetMs)
-                        positionMs = targetMs
-                        seekPosition = targetMs.toFloat()
-                        dragging = false
-                        interactionTick += 1
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconAction(
-                        icon = when {
-                            ended -> Icons.Outlined.PlayArrow
-                            playing -> Icons.Outlined.Pause
-                            else -> Icons.Outlined.PlayArrow
-                        },
-                        contentDescription = if (playing) "暂停" else "播放",
-                        onClick = ::togglePlayPause,
-                        tint = Color.White.copy(alpha = 0.96f),
-                        iconSize = 23.dp
-                    )
-                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = buildAnnotatedString {
-                            withStyle(SpanStyle(color = Color.White.copy(alpha = 0.95f))) {
-                                append(TimeUtils.formatPlaybackPosition(current.toLong()))
-                            }
-                            withStyle(SpanStyle(color = Color.White.copy(alpha = 0.52f))) {
-                                append(" / ")
-                                append(TimeUtils.formatPlaybackPosition(durationMs))
-                            }
-                        },
-                        style = monoStyle(12.0, FontWeight.Medium, letterSpacing = 0.3)
+                        text = formatShareTime(current.toLong()),
+                        color = Color.White,
+                        style = monoStyle(12.5, FontWeight.Normal, letterSpacing = 0.2)
                     )
-                    Spacer(Modifier.weight(1f))
-
-                    // Unified lightweight text button for playback speed
+                    Spacer(Modifier.width(8.dp))
+                    CinemaSeekBar(
+                        progress = progressFraction,
+                        buffered = bufferedFraction,
+                        dragging = dragging,
+                        onScrub = { frac ->
+                            dragging = true
+                            seekPosition = frac * max
+                            interactionTick += 1
+                        },
+                        onScrubEnd = { frac ->
+                            val targetMs = (frac * max).toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
+                            exoPlayer.seekTo(targetMs)
+                            positionMs = targetMs
+                            seekPosition = targetMs.toFloat()
+                            dragging = false
+                            interactionTick += 1
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = formatShareTime(durationMs),
+                        color = Color.White,
+                        style = monoStyle(12.5, FontWeight.Normal, letterSpacing = 0.2)
+                    )
+                    Spacer(Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -1125,20 +1141,15 @@ fun VideoPlayerScreen(
                                 showDownloadPicker = false
                                 showSpeedPicker = true
                             }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .padding(horizontal = 8.dp, vertical = 7.dp)
                     ) {
                         Text(
                             text = if (playbackSpeed == 1.0f) "倍速" else "${playbackSpeed}x",
-                            color = if (playbackSpeed == 1.0f) {
-                                Color.White.copy(alpha = 0.88f)
-                            } else {
-                                Color.White
-                            },
-                            fontSize = 13.sp,
-                            fontWeight = if (playbackSpeed == 1.0f) FontWeight.Medium else FontWeight.SemiBold
+                            color = Color.White,
+                            fontSize = 13.5.sp,
+                            fontWeight = if (playbackSpeed == 1.0f) FontWeight.Normal else FontWeight.SemiBold
                         )
                     }
-
                     if (video.streams.size > 1) {
                         Box(
                             modifier = Modifier
@@ -1149,17 +1160,16 @@ fun VideoPlayerScreen(
                                     showDownloadPicker = false
                                     showQualityPicker = true
                                 }
-                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .padding(horizontal = 6.dp, vertical = 7.dp)
                         ) {
                             Text(
                                 text = currentStream?.displayLabel ?: "清晰度",
-                                color = Color.White.copy(alpha = 0.88f),
+                                color = Color.White,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Normal
                             )
                         }
                     }
-
                     IconAction(
                         icon = if (isLandscape) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
                         contentDescription = if (isLandscape) "退出横屏" else "横屏全屏",
@@ -1167,8 +1177,8 @@ fun VideoPlayerScreen(
                             interactionTick += 1
                             isLandscape = !isLandscape
                         },
-                        tint = Color.White.copy(alpha = 0.94f),
-                        iconSize = 22.dp
+                        tint = Color.White,
+                        iconSize = 23.dp
                     )
                 }
             }
@@ -1560,4 +1570,17 @@ private fun CinemaSeekBar(
         }
     }
 }
+
+private fun formatShareTime(ms: Long): String {
+    val totalSeconds = (ms.coerceAtLeast(0L) / 1000L).toInt()
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
+    }
+}
+
 
