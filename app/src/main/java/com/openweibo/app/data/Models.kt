@@ -134,6 +134,26 @@ data class VideoPreview(
 
 @Immutable
 @Serializable
+data class WeiboLocation(
+    val name: String,
+    val desc: String = "",
+    val containerId: String = ""
+) {
+    /** Clean search keyword, stripping leading city prefix like "北京·" when present. */
+    val searchQuery: String
+        get() {
+            val trimmed = name.trim()
+            val afterDot = trimmed.substringAfterLast('·').trim()
+            return afterDot.ifBlank { trimmed }
+        }
+
+    /** Display label matching Share: "北京大学 · 全国高校签到第2名" or "北京·北京大学". */
+    val displayLabel: String
+        get() = if (desc.isNotBlank()) "$searchQuery · $desc" else name.trim()
+}
+
+@Immutable
+@Serializable
 data class Retweet(
     val id: String,
     val bid: String = "",
@@ -150,7 +170,8 @@ data class Retweet(
     val isLongText: Boolean = false,
     val webUrl: String = "",
     val liked: Boolean = false,
-    val favorited: Boolean = false
+    val favorited: Boolean = false,
+    val location: WeiboLocation? = null
 ) {
     fun asPost(): WeiboPost = WeiboPost(
         id = id,
@@ -171,7 +192,8 @@ data class Retweet(
             "https://m.weibo.cn/detail/${bid.ifBlank { id }}"
         },
         liked = liked,
-        favorited = favorited
+        favorited = favorited,
+        location = location
     )
 }
 
@@ -194,7 +216,8 @@ data class WeiboPost(
     val video: VideoPreview?,
     val webUrl: String,
     val liked: Boolean = false,
-    val favorited: Boolean = false
+    val favorited: Boolean = false,
+    val location: WeiboLocation? = null
 ) {
     val allImages: List<WeiboImage>
         get() = (images + retweet?.images.orEmpty()).distinctBy { it.originalUrl }

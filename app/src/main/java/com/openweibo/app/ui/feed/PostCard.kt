@@ -283,6 +283,15 @@ fun PostCard(
                 onOpen = { onOpenVideo(post.video, post.user.screenName) }
             )
         }
+
+        post.location?.let { loc ->
+            val richTextHandler = com.openweibo.app.ui.components.LocalRichTextClickHandler.current
+            Spacer(Modifier.height(10.dp))
+            LocationPill(
+                location = loc,
+                onClick = { richTextHandler?.onTopicClick(loc.searchQuery) }
+            )
+        }
         }
 
         post.retweet?.let { retweet ->
@@ -754,6 +763,59 @@ private fun RetweetCard(
                 compact = true
             )
         }
+
+        retweet.location?.let { loc ->
+            val richTextHandler = com.openweibo.app.ui.components.LocalRichTextClickHandler.current
+            Spacer(Modifier.height(8.dp))
+            LocationPill(
+                location = loc,
+                onClick = { richTextHandler?.onTopicClick(loc.searchQuery) },
+                inRetweet = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun LocationPill(
+    location: com.openweibo.app.data.WeiboLocation,
+    onClick: () -> Unit,
+    inRetweet: Boolean = false
+) {
+    val colors = AppTheme.colors
+    val pinBlue = Color(0xFF4C8BF5)
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (inRetweet) colors.surface else colors.surfaceAlt)
+            .border(0.75.dp, colors.border.copy(alpha = 0.85f), CircleShape)
+            .clickable(onClick = onClick)
+            .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(pinBlue),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(5.5.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
+        }
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = location.displayLabel,
+            color = colors.text.copy(alpha = 0.74f),
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

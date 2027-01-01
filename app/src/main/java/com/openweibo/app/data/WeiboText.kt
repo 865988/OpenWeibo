@@ -17,22 +17,54 @@ object WeiboText {
     private val HTML_TAG_REGEX = Regex("<[^>]+>")
     private val MULTI_WHITESPACE_REGEX = Regex("\\s+")
 
-    fun plain(html: String?): String {
-        if (html.isNullOrBlank()) return ""
+    data class ParsedPostText(
+        val text: String,
+        val location: WeiboLocation? = null
+    )
+
+    private val LOCATION_CONTAINER_REGEX = Regex("containerid=(100101[A-Za-z0-9_]+)", RegexOption.IGNORE_CASE)
+
+    fun plain(html: String?): String = parsePostHtml(html).text
+
+    fun parsePostHtml(html: String?): ParsedPostText {
+        if (html.isNullOrBlank()) return ParsedPostText("")
         return try {
             val doc = Jsoup.parse(html)
             doc.select("script, style, noscript").remove()
+            var extractedLocation: WeiboLocation? = null
             doc.select("a").forEach { anchor ->
-                val hasPhotoIcon = anchor.select("img").any { img ->
+                val imgs = anchor.select("img")
+                val hasLocationIcon = imgs.any { img ->
+                    val src = img.attr("src")
+                    src.contains("timeline_card_small_location", ignoreCase = true) ||
+                        src.contains("location_default", ignoreCase = true)
+                }
+                val href = anchor.attr("href")
+                val dataUrl = anchor.attr("data-url")
+                val containerMatch = LOCATION_CONTAINER_REGEX.find(href)
+                    ?: LOCATION_CONTAINER_REGEX.find(dataUrl)
+                val label = anchor.text().trim()
+                val isLocationAnchor = (hasLocationIcon || containerMatch != null) && label.isNotBlank()
+                if (isLocationAnchor) {
+                    if (extractedLocation == null) {
+                        extractedLocation = WeiboLocation(
+                            name = label,
+                            containerId = containerMatch?.groupValues?.getOrNull(1).orEmpty()
+                        )
+                    }
+                    anchor.remove()
+                    return@forEach
+                }
+
+                val hasPhotoIcon = imgs.any { img ->
                     img.attr("src").contains("photo_default", ignoreCase = true)
                 }
-                val label = anchor.text().trim()
                 val isImageLink = label == "查看图片" || label == "评论配图" || hasPhotoIcon
                 val isWebLink = label == "网页链接"
                 if (isImageLink || isWebLink) {
                     val resolved = extractAnchorUrl(
-                        href = anchor.attr("href"),
-                        dataUrl = anchor.attr("data-url")
+                        href = href,
+                        dataUrl = dataUrl
                     )
                     if (resolved.isNotBlank()) {
                         val displayLabel = when {
@@ -71,7 +103,7 @@ object WeiboText {
                 }
             }
             doc.select("br").forEach { it.replaceWith(TextNode("\n")) }
-            doc.body().wholeText()
+            val cleaned = doc.body().wholeText()
                 .replace("\u200b", "")
                 .replace("\u00a0", " ")
                 .replace(HORIZONTAL_WHITESPACE_REGEX, " ")
@@ -79,15 +111,36 @@ object WeiboText {
                 .replace(EXCESS_NEWLINES_REGEX, "\n\n")
                 .replace(TRAILING_EXPAND_REGEX, "")
                 .trim()
+            ParsedPostText(text = cleaned, location = extractedLocation)
         } catch (_: Exception) {
-            html.replace(HTML_TAG_REGEX, " ")
+            val fallback = html.replace(HTML_TAG_REGEX, " ")
                 .replace("&nbsp;", " ")
                 .replace("&amp;", "&")
                 .replace("&lt;", "<")
                 .replace("&gt;", ">")
                 .replace(MULTI_WHITESPACE_REGEX, " ")
                 .trim()
+            ParsedPostText(text = fallback, location = null)
         }
+    }
+
+    /** Removes a duplicated trailing check-in place name from plain text_raw content. */
+    fun stripTrailingLocation(text: String, location: WeiboLocation?): String {
+        if (location == null || text.isBlank()) return text
+        var result = text.trimEnd()
+        val candidates = listOf(location.name.trim(), location.searchQuery)
+            .filter { it.isNotBlank() }
+            .distinct()
+        for (candidate in candidates) {
+            if (result.endsWith(candidate)) {
+                val before = result.dropLast(candidate.length)
+                if (before.isEmpty() || before.last().isWhitespace() || before.last() == ']') {
+                    result = before.trimEnd()
+                    break
+                }
+            }
+        }
+        return result
     }
 
     /** Strips internal inline-link markers for clipboard copy, share, or plain-text selection. */

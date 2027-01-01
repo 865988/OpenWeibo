@@ -287,8 +287,14 @@ object WeiboParser {
         if (id.isBlank() && bid.isBlank()) return null
 
         val user = parseUser(raw["user"].asObjectOrNull()) ?: return null
-        val rawText = raw.string("text_raw").ifBlank { raw.string("text") }
-        val text = WeiboText.plain(rawText)
+        val htmlParsed = WeiboText.parsePostHtml(raw.string("text"))
+        val location = parseLocation(raw, htmlParsed.location)
+        val rawTextPlain = raw.string("text_raw")
+        val text = if (rawTextPlain.isNotBlank()) {
+            WeiboText.stripTrailingLocation(WeiboText.plain(rawTextPlain), location)
+        } else {
+            WeiboText.stripTrailingLocation(htmlParsed.text, location)
+        }
         val createdAtRaw = raw.string("created_at", "createdAt")
         val createdAt = weiboCreatedAt(raw)
 
@@ -324,7 +330,8 @@ object WeiboParser {
             video = video,
             webUrl = webUrl,
             liked = raw.int("attitudes_status") == 1 || raw.boolean("attitudes_status", "liked"),
-            favorited = raw.boolean("favorited")
+            favorited = raw.boolean("favorited"),
+            location = location
         )
     }
 
@@ -603,7 +610,14 @@ object WeiboParser {
     private fun parseRetweet(raw: JsonObject?): Retweet? {
         if (raw == null) return null
         val user = parseUser(raw["user"].asObjectOrNull()) ?: return null
-        val text = WeiboText.plain(raw.string("text_raw").ifBlank { raw.string("text") })
+        val htmlParsed = WeiboText.parsePostHtml(raw.string("text"))
+        val location = parseLocation(raw, htmlParsed.location)
+        val rawTextPlain = raw.string("text_raw")
+        val text = if (rawTextPlain.isNotBlank()) {
+            WeiboText.stripTrailingLocation(WeiboText.plain(rawTextPlain), location)
+        } else {
+            WeiboText.stripTrailingLocation(htmlParsed.text, location)
+        }
         val page = raw["page_info"].asObjectOrNull()
         val id = raw.string("idstr", "id", "mid")
         val bid = raw.string("bid", "mblogid")
@@ -629,8 +643,80 @@ object WeiboParser {
             commentsCount = raw.int("comments_count", "commentsCount"),
             likesCount = raw.int("attitudes_count", "likes_count", "like_counts"),
             isLongText = raw.boolean("isLongText", "is_long_text"),
-            webUrl = webUrl
+            webUrl = webUrl,
+            location = location
         )
+    }
+
+    private fun parseLocation(raw: JsonObject, htmlLocation: WeiboLocation?): WeiboLocation? {
+        // 1. Check tag_struct (most detailed: often includes tag_desc like "全国高校签到第2名")
+        val tagStruct = raw["tag_struct"].asArrayOrNull()
+        if (tagStruct != null) {
+            for (el in tagStruct) {
+                val tag = el.asObjectOrNull() ?: continue
+                val tagName = tag.string("tag_name").trim()
+                if (tagName.isBlank()) continue
+                val tagType = tag.int("tag_type")
+                val pic = tag.string("url_type_pic", "tag_pic")
+                val oid = tag.string("oid")
+                val scheme = tag.string("scheme", "ori_url")
+                val isPlaceTag = tagType == 3 ||
+                    pic.contains("location", ignoreCase = true) ||
+                    oid.startsWith("100101", ignoreCase = true) ||
+                    scheme.contains("100101", ignoreCase = true)
+                if (isPlaceTag) {
+                    val desc = tag.string("tag_desc", "desc").trim()
+                    val containerId = oid.takeIf { it.startsWith("100101", ignoreCase = true) }
+                        ?: htmlLocation?.containerId.orEmpty()
+                    return WeiboLocation(
+                        name = tagName,
+                        desc = desc,
+                        containerId = containerId
+                    )
+                }
+            }
+        }
+
+        // 2. Check page_info for type == "place"
+        val page = raw["page_info"].asObjectOrNull()
+        if (page != null) {
+            val type = page.string("type", "object_type").lowercase()
+            if (type == "place" || type == "checkin") {
+                val pageTitle = page.string("page_title", "title").trim()
+                if (pageTitle.isNotBlank()) {
+                    val desc = page.string("content1", "content2").trim()
+                        .takeIf { it.length <= 24 && !it.contains("人来过") }
+                        .orEmpty()
+                    return WeiboLocation(
+                        name = pageTitle,
+                        desc = desc,
+                        containerId = page.string("object_id", "containerid")
+                            .ifBlank { htmlLocation?.containerId.orEmpty() }
+                    )
+                }
+            }
+        }
+
+        // 3. Check url_struct for location links
+        val urlStruct = raw["url_struct"].asArrayOrNull()
+        if (urlStruct != null) {
+            for (el in urlStruct) {
+                val item = el.asObjectOrNull() ?: continue
+                val title = item.string("url_title").trim()
+                if (title.isBlank()) continue
+                val pic = item.string("url_type_pic")
+                val oriUrl = item.string("ori_url", "long_url")
+                if (pic.contains("location", ignoreCase = true) || oriUrl.contains("100101", ignoreCase = true)) {
+                    return WeiboLocation(
+                        name = title,
+                        containerId = htmlLocation?.containerId.orEmpty()
+                    )
+                }
+            }
+        }
+
+        // 4. Fallback to location extracted directly from HTML anchor
+        return htmlLocation
     }
 
     private fun parseImages(raw: JsonObject): List<WeiboImage> {

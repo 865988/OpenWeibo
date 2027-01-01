@@ -34,4 +34,19 @@ class WeiboTextTest {
         assertEquals("⟦查看图片|https://wx2.sinaimg.cn/large/xyz.jpg⟧", parsed)
         assertEquals(true, WeiboText.isLikelyImageUrl("https://wx2.sinaimg.cn/large/xyz.jpg"))
     }
+
+    @Test
+    fun extractsAndStripsLocationAnchorFromPostHtml() {
+        val html = """朋友们，2027新年快乐呀！ <a href="https://m.weibo.cn/p/index?containerid=100101B2094654D06AA1FE489D"><span class="url-icon"><img src="https://h5.sinaimg.cn/upload/2015/09/25/3/timeline_card_small_location_default.png" /></span><span class="surl-text">北京·北京大学</span></a>"""
+        val parsed = WeiboText.parsePostHtml(html)
+        assertEquals("朋友们，2027新年快乐呀！", parsed.text)
+        assertEquals("北京·北京大学", parsed.location?.name)
+        assertEquals("北京大学", parsed.location?.searchQuery)
+        assertEquals("100101B2094654D06AA1FE489D", parsed.location?.containerId)
+        assertEquals(
+            "朋友们，2027新年快乐呀！",
+            WeiboText.stripTrailingLocation("朋友们，2027新年快乐呀！ 北京·北京大学", parsed.location)
+        )
+    }
 }
+
