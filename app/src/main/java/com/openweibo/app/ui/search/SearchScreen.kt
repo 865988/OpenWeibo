@@ -181,7 +181,6 @@ fun SearchScreen(
             ShareSearchTopBar(
                 input = draftQuery,
                 focusRequester = focusRequester,
-                busy = state.initialLoading || state.refreshing,
                 onInputChange = { next ->
                     draftQuery = next
                     if (next.isBlank() && state.query.isNotBlank()) {
@@ -388,7 +387,6 @@ fun SearchScreen(
 private fun ShareSearchTopBar(
     input: String,
     focusRequester: FocusRequester,
-    busy: Boolean,
     onInputChange: (String) -> Unit,
     onClose: () -> Unit,
     onSubmit: () -> Unit
@@ -451,15 +449,7 @@ private fun ShareSearchTopBar(
                         .focusRequester(focusRequester)
                 )
             }
-            if (busy) {
-                Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        color = colors.accent,
-                        strokeWidth = 1.8.dp
-                    )
-                }
-            } else if (input.isNotEmpty()) {
+            if (input.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .size(34.dp)
@@ -691,6 +681,7 @@ private fun SearchFooter(state: SearchUiState, onRetry: () -> Unit) {
 
 @Composable
 private fun SearchLoading() {
+    val colors = AppTheme.colors
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
@@ -698,16 +689,20 @@ private fun SearchLoading() {
         Row(
             modifier = Modifier
                 .appPanel()
-                .padding(horizontal = 16.dp, vertical = 13.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CircularProgressIndicator(
-                modifier = Modifier.size(14.dp),
-                color = AppTheme.colors.textFaint,
-                strokeWidth = 1.5.dp
+                modifier = Modifier.size(15.dp),
+                color = colors.accent,
+                strokeWidth = 1.8.dp
             )
             Spacer(Modifier.width(10.dp))
-            MonoLabel("SEARCHING WEIBO", size = 9)
+            Text(
+                text = "正在搜索…",
+                color = colors.textDim,
+                fontSize = 13.sp
+            )
         }
     }
 }
